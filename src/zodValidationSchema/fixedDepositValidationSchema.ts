@@ -295,6 +295,7 @@ export const addTransactionSchema = z.object({
       bankName: emptyStringToUndefined(z.string().min(2).max(120)),
       chequeNumber: emptyStringToUndefined(z.string().min(4).max(120)),
       month: z.number().int().min(1).max(12).optional(),
+      fdEarlyPayoutRequestId: uuidSchema.optional(),
     })
     .superRefine((payload, ctx) => {
       if (payload.paymentMethod === "UPI") {
@@ -378,5 +379,55 @@ export const deleteFdAccountSchema = z.object({
 export const deleteProjectTypeSchema = z.object({
   params: z.object({
     id: uuidSchema,
+  }),
+});
+
+export const createFdEarlyPayoutRequestSchema = z.object({
+  params: z.object({
+    id: uuidSchema,
+  }),
+  body: z
+    .object({
+      amount: z.number().min(1, "Amount must be greater than 0").max(100000000),
+      ttlDays: z.number().int().min(1).max(30).optional(),
+      expiresAt: z.coerce.date().optional(),
+      recalculatePrincipalAndMaturity: z.boolean().optional(),
+      reason: z.string().trim().max(2000).optional(),
+      /** If true, stay PENDING even when the actor can approve (notify other approvers). */
+      submitForApproverReview: z.boolean().optional(),
+    })
+    .refine((b) => !(b.ttlDays !== undefined && b.expiresAt !== undefined), {
+      message: "Provide either ttlDays or expiresAt, not both",
+      path: ["ttlDays"],
+    }),
+});
+
+export const listFdEarlyPayoutRequestsSchema = z.object({
+  params: z.object({
+    id: uuidSchema,
+  }),
+});
+
+export const listPendingFdEarlyPayoutRequestsSchema = z.object({
+  query: z.object({}),
+});
+
+export const approveFdEarlyPayoutRequestSchema = z.object({
+  params: z.object({
+    requestId: uuidSchema,
+  }),
+  body: z
+    .object({
+      recalculatePrincipalAndMaturity: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export const rejectFdEarlyPayoutRequestSchema = z.object({
+  params: z.object({
+    requestId: uuidSchema,
+  }),
+  body: z.object({
+    rejectionReason: z.string().trim().max(2000).optional(),
   }),
 });

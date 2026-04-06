@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import env from "@/config/dotenv.js";
 import logger from "@/config/logger.js";
+import { formatDateTimeIndia } from "@/utils/dateDisplay.js";
 
 const transporter = nodemailer.createTransport({
   host: env.SMTP_HOST,
@@ -128,7 +129,9 @@ export const sendRdFineWaiveEmail = async (payload: RdFineWaiveEmailPayload) => 
     .join("\n");
   const reasonLine = payload.reason ? `Reason: ${payload.reason}\n` : "";
   const actionLine =
-    payload.actionUrl && payload.actionText ? `\n${payload.actionText}: ${payload.actionUrl}\n` : "";
+    payload.actionUrl && payload.actionText
+      ? `\n${payload.actionText}: ${payload.actionUrl}\n`
+      : "";
   const text = `${payload.title}
 
 Status: ${payload.statusLabel}
@@ -173,6 +176,77 @@ ${actionLine}
   });
 
   logger.info("RD fine waive email sent", {
+    to: payload.to,
+    subject: payload.subject,
+    messageId: info.messageId,
+  });
+};
+
+interface FdEarlyPayoutEmailPayload {
+  to: string[];
+  subject: string;
+  title: string;
+  statusLabel: string;
+  requesterMembershipId: string;
+  requesterName: string;
+  fdId: string;
+  fdCustomerName: string;
+  payoutAmount: string;
+  recalculatePrincipalAndMaturity: boolean;
+  expiresAt: Date;
+  reason?: string;
+  actionUrl?: string;
+  actionText?: string;
+}
+
+export const sendFdEarlyPayoutEmail = async (payload: FdEarlyPayoutEmailPayload) => {
+  if (!payload.to.length) return;
+
+  const expiresReadable = formatDateTimeIndia(payload.expiresAt);
+  const reasonLine = payload.reason ? `Reason: ${payload.reason}\n` : "";
+  const actionLine =
+    payload.actionUrl && payload.actionText
+      ? `\n${payload.actionText}: ${payload.actionUrl}\n`
+      : "";
+  const text = `${payload.title}
+
+Status: ${payload.statusLabel}
+Requested by: ${payload.requesterName}
+FD account: ${payload.fdId}
+Customer: ${payload.fdCustomerName}
+Payout amount: Rs. ${Number(payload.payoutAmount).toFixed(2)}
+Recalculate principal & maturity: ${payload.recalculatePrincipalAndMaturity ? "Yes" : "No"}
+Respond by (accept or reject): ${expiresReadable} (IST)
+${reasonLine}
+${actionLine}
+`;
+
+  const info = await transporter.sendMail({
+    from: env.EMAIL_FROM,
+    to: payload.to.join(","),
+    subject: payload.subject,
+    text,
+    html: `
+      <div style="font-family:Arial,sans-serif;padding:16px;">
+        <h2>${payload.title}</h2>
+        <p><strong>Status:</strong> ${payload.statusLabel}</p>
+        <p><strong>Requested by:</strong> ${payload.requesterName}</p>
+        <p><strong>FD account:</strong> ${payload.fdId}</p>
+        <p><strong>Customer:</strong> ${payload.fdCustomerName}</p>
+        <p><strong>Payout amount:</strong> Rs. ${Number(payload.payoutAmount).toFixed(2)}</p>
+        <p><strong>Recalculate principal & maturity:</strong> ${payload.recalculatePrincipalAndMaturity ? "Yes" : "No"}</p>
+        <p><strong>Respond by (accept or reject):</strong> ${expiresReadable} (IST)</p>
+        ${payload.reason ? `<p><strong>Reason:</strong> ${payload.reason}</p>` : ""}
+        ${
+          payload.actionUrl && payload.actionText
+            ? `<p><a href="${payload.actionUrl}" style="display:inline-block;padding:10px 16px;background:#111827;color:#ffffff;text-decoration:none;border-radius:6px;">${payload.actionText}</a></p>`
+            : ""
+        }
+      </div>
+    `,
+  });
+
+  logger.info("FD early payout email sent", {
     to: payload.to,
     subject: payload.subject,
     messageId: info.messageId,

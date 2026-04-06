@@ -38,7 +38,7 @@ CREATE TYPE "PaymentMethod" AS ENUM ('UPI', 'CASH', 'CHEQUE');
 CREATE TYPE "CustomerAccountType" AS ENUM ('LOAN', 'FIXED_DEPOSIT', 'MONTHLY_INTEREST_SCHEME', 'RECURING_DEPOSIT');
 
 -- CreateEnum
-CREATE TYPE "MaturityCalculationMethod" AS ENUM ('PER_RS_100', 'MULTIPLE_OF_PRINCIPAL');
+CREATE TYPE "MaturityCalculationMethod" AS ENUM ('PER_RS_100', 'MULTIPLE_OF_PRINCIPAL', 'INTEREST_MATURITY', 'SIMPLE_INTEREST', 'COMPOUNDING_INTEREST');
 
 -- CreateEnum
 CREATE TYPE "MisCalculationMethod" AS ENUM ('MONTHLY_PAYOUT_PER_HUNDRED', 'ANNUAL_INTEREST_RATE');
@@ -46,11 +46,31 @@ CREATE TYPE "MisCalculationMethod" AS ENUM ('MONTHLY_PAYOUT_PER_HUNDRED', 'ANNUA
 -- CreateEnum
 CREATE TYPE "RdFineCalculationMethod" AS ENUM ('FIXED_PER_STREAK_UNIT', 'PROPORTIONAL_PER_HUNDRED');
 
+-- CreateEnum
+CREATE TYPE "RdFineWaiveScopeType" AS ENUM ('ALL', 'SELECTED');
+
+-- CreateEnum
+CREATE TYPE "RdFineWaiveRequestStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'INVALIDATED');
+
+-- CreateEnum
+CREATE TYPE "RdFineWaiveInvalidationReason" AS ENUM ('PAID_ALREADY', 'MANUAL_REJECT', 'EXPIRED');
+
+-- CreateEnum
+CREATE TYPE "FdEarlyPayoutRequestStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'INVALIDATED');
+
+-- CreateEnum
+CREATE TYPE "FdEarlyPayoutInvalidationReason" AS ENUM ('PAID_ALREADY', 'MANUAL_REJECT', 'EXPIRED');
+
+-- CreateEnum
+CREATE TYPE "ActivityEntityType" AS ENUM ('FD_PROJECT_TYPE', 'MIS_PROJECT_TYPE', 'RD_PROJECT_TYPE', 'FD_ACCOUNT', 'MIS_ACCOUNT', 'RD_ACCOUNT');
+
+-- CreateEnum
+CREATE TYPE "ActivityActionType" AS ENUM ('CREATED', 'UPDATED', 'DELETED', 'STATUS_UPDATED', 'TRANSACTION_ADDED', 'DEPOSIT_ADDED', 'INTEREST_PAID', 'PRINCIPAL_RETURNED', 'PAYMENT_ADDED', 'WAIVE_REQUEST_CREATED', 'WAIVE_REQUEST_APPROVED', 'WAIVE_REQUEST_REJECTED', 'WAIVE_REQUEST_INVALIDATED', 'WAIVED_FINE_APPLIED_IN_PAYMENT', 'WITHDRAWN', 'DOCUMENT_UPLOAD_COMPLETED', 'DOCUMENT_UPDATED', 'DOCUMENT_DELETED', 'EARLY_PAYOUT_REQUEST_CREATED', 'EARLY_PAYOUT_REQUEST_APPROVED', 'EARLY_PAYOUT_REQUEST_REJECTED', 'EARLY_PAYOUT_REQUEST_INVALIDATED');
+
 -- CreateTable
 CREATE TABLE "Society" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "subDomainName" TEXT NOT NULL,
     "country" TEXT NOT NULL,
     "state" TEXT NOT NULL,
     "city" TEXT NOT NULL,
@@ -64,6 +84,23 @@ CREATE TABLE "Society" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "Society_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ActivityLog" (
+    "id" TEXT NOT NULL,
+    "societyId" TEXT NOT NULL,
+    "entityType" "ActivityEntityType" NOT NULL,
+    "entityId" TEXT NOT NULL,
+    "actionType" "ActivityActionType" NOT NULL,
+    "actorMembershipId" TEXT,
+    "actorName" TEXT NOT NULL,
+    "actorPhone" TEXT NOT NULL,
+    "actorRoleName" TEXT NOT NULL,
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ActivityLog_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -275,6 +312,7 @@ CREATE TABLE "FixedDepositProjectType" (
 -- CreateTable
 CREATE TABLE "FixDeposit" (
     "id" TEXT NOT NULL,
+    "originalPrincipalAmount" DECIMAL(14,2) NOT NULL,
     "principalAmount" DECIMAL(14,2) NOT NULL,
     "startDate" TIMESTAMP(3) NOT NULL,
     "maturityAmount" DECIMAL(14,2) NOT NULL,
@@ -304,6 +342,7 @@ CREATE TABLE "FixDepositTransaction" (
     "chequeNumber" TEXT,
     "bankName" TEXT,
     "fixDepositId" TEXT NOT NULL,
+    "fdEarlyPayoutRequestId" TEXT,
     "isDeleted" BOOLEAN NOT NULL DEFAULT false,
     "deletedAt" TIMESTAMP(3),
     "createdBy" TEXT NOT NULL,
@@ -312,6 +351,28 @@ CREATE TABLE "FixDepositTransaction" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "FixDepositTransaction_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "FdEarlyPayoutRequest" (
+    "id" TEXT NOT NULL,
+    "fixDepositId" TEXT NOT NULL,
+    "requestedByMembershipId" TEXT NOT NULL,
+    "amount" DECIMAL(14,2) NOT NULL,
+    "reason" TEXT,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "status" "FdEarlyPayoutRequestStatus" NOT NULL DEFAULT 'PENDING',
+    "recalculatePrincipalAndMaturity" BOOLEAN NOT NULL DEFAULT false,
+    "approvedByMembershipId" TEXT,
+    "approvedAt" TIMESTAMP(3),
+    "rejectedByMembershipId" TEXT,
+    "rejectedAt" TIMESTAMP(3),
+    "rejectionReason" TEXT,
+    "invalidationReason" "FdEarlyPayoutInvalidationReason",
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "FdEarlyPayoutRequest_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -510,9 +571,45 @@ CREATE TABLE "RecurringDepositPaymentAllocation" (
     "installmentId" TEXT NOT NULL,
     "principalApplied" DECIMAL(14,2) NOT NULL,
     "fineApplied" DECIMAL(14,2) NOT NULL DEFAULT 0,
+    "waivedFineAmount" DECIMAL(14,2) NOT NULL DEFAULT 0,
+    "waivedByRequestId" TEXT,
+    "waivedApprovedByMembershipId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "RecurringDepositPaymentAllocation_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "RdFineWaiveRequest" (
+    "id" TEXT NOT NULL,
+    "recurringDepositId" TEXT NOT NULL,
+    "requestedByMembershipId" TEXT NOT NULL,
+    "scopeType" "RdFineWaiveScopeType" NOT NULL,
+    "reason" TEXT,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "status" "RdFineWaiveRequestStatus" NOT NULL DEFAULT 'PENDING',
+    "reduceFromMaturity" BOOLEAN NOT NULL DEFAULT false,
+    "approvedByMembershipId" TEXT,
+    "approvedAt" TIMESTAMP(3),
+    "rejectedByMembershipId" TEXT,
+    "rejectedAt" TIMESTAMP(3),
+    "rejectionReason" TEXT,
+    "invalidationReason" "RdFineWaiveInvalidationReason",
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "RdFineWaiveRequest_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "RdFineWaiveRequestMonth" (
+    "id" TEXT NOT NULL,
+    "requestId" TEXT NOT NULL,
+    "monthIndex" INTEGER NOT NULL,
+    "waivedFineAmount" DECIMAL(14,2) NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "RdFineWaiveRequestMonth_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -561,13 +658,13 @@ CREATE TABLE "LoanEmi" (
 CREATE UNIQUE INDEX "Society_name_key" ON "Society"("name");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Society_subDomainName_key" ON "Society"("subDomainName");
-
--- CreateIndex
-CREATE INDEX "Society_subDomainName_idx" ON "Society"("subDomainName");
-
--- CreateIndex
 CREATE INDEX "Society_status_idx" ON "Society"("status");
+
+-- CreateIndex
+CREATE INDEX "ActivityLog_societyId_entityType_entityId_createdAt_idx" ON "ActivityLog"("societyId", "entityType", "entityId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "ActivityLog_societyId_createdAt_idx" ON "ActivityLog"("societyId", "createdAt");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "SocietyPlanSettings_societyId_key" ON "SocietyPlanSettings"("societyId");
@@ -687,6 +784,15 @@ CREATE INDEX "FixDepositTransaction_transactionId_idx" ON "FixDepositTransaction
 CREATE INDEX "FixDepositTransaction_createdAt_idx" ON "FixDepositTransaction"("createdAt");
 
 -- CreateIndex
+CREATE INDEX "FixDepositTransaction_fdEarlyPayoutRequestId_idx" ON "FixDepositTransaction"("fdEarlyPayoutRequestId");
+
+-- CreateIndex
+CREATE INDEX "FdEarlyPayoutRequest_fixDepositId_status_expiresAt_idx" ON "FdEarlyPayoutRequest"("fixDepositId", "status", "expiresAt");
+
+-- CreateIndex
+CREATE INDEX "FdEarlyPayoutRequest_requestedByMembershipId_idx" ON "FdEarlyPayoutRequest"("requestedByMembershipId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "ServiceDocument_objectKey_key" ON "ServiceDocument"("objectKey");
 
 -- CreateIndex
@@ -759,10 +865,28 @@ CREATE INDEX "RecurringDepositPaymentAllocation_transactionId_idx" ON "Recurring
 CREATE INDEX "RecurringDepositPaymentAllocation_installmentId_idx" ON "RecurringDepositPaymentAllocation"("installmentId");
 
 -- CreateIndex
+CREATE INDEX "RecurringDepositPaymentAllocation_waivedByRequestId_idx" ON "RecurringDepositPaymentAllocation"("waivedByRequestId");
+
+-- CreateIndex
+CREATE INDEX "RdFineWaiveRequest_recurringDepositId_status_expiresAt_idx" ON "RdFineWaiveRequest"("recurringDepositId", "status", "expiresAt");
+
+-- CreateIndex
+CREATE INDEX "RdFineWaiveRequest_requestedByMembershipId_idx" ON "RdFineWaiveRequest"("requestedByMembershipId");
+
+-- CreateIndex
+CREATE INDEX "RdFineWaiveRequestMonth_requestId_idx" ON "RdFineWaiveRequestMonth"("requestId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "RdFineWaiveRequestMonth_requestId_monthIndex_key" ON "RdFineWaiveRequestMonth"("requestId", "monthIndex");
+
+-- CreateIndex
 CREATE INDEX "Loan_customerId_idx" ON "Loan"("customerId");
 
 -- CreateIndex
 CREATE INDEX "LoanEmi_loanId_idx" ON "LoanEmi"("loanId");
+
+-- AddForeignKey
+ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_societyId_fkey" FOREIGN KEY ("societyId") REFERENCES "Society"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "SocietyPlanSettings" ADD CONSTRAINT "SocietyPlanSettings_societyId_fkey" FOREIGN KEY ("societyId") REFERENCES "Society"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -813,6 +937,12 @@ ALTER TABLE "FixDeposit" ADD CONSTRAINT "FixDeposit_projectTypeId_fkey" FOREIGN 
 ALTER TABLE "FixDepositTransaction" ADD CONSTRAINT "FixDepositTransaction_fixDepositId_fkey" FOREIGN KEY ("fixDepositId") REFERENCES "FixDeposit"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "FixDepositTransaction" ADD CONSTRAINT "FixDepositTransaction_fdEarlyPayoutRequestId_fkey" FOREIGN KEY ("fdEarlyPayoutRequestId") REFERENCES "FdEarlyPayoutRequest"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "FdEarlyPayoutRequest" ADD CONSTRAINT "FdEarlyPayoutRequest_fixDepositId_fkey" FOREIGN KEY ("fixDepositId") REFERENCES "FixDeposit"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "ServiceDocument" ADD CONSTRAINT "ServiceDocument_fixDepositId_fkey" FOREIGN KEY ("fixDepositId") REFERENCES "FixDeposit"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -856,6 +986,15 @@ ALTER TABLE "RecurringDepositPaymentAllocation" ADD CONSTRAINT "RecurringDeposit
 
 -- AddForeignKey
 ALTER TABLE "RecurringDepositPaymentAllocation" ADD CONSTRAINT "RecurringDepositPaymentAllocation_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "RecurringDepositTransaction"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RecurringDepositPaymentAllocation" ADD CONSTRAINT "RecurringDepositPaymentAllocation_waivedByRequestId_fkey" FOREIGN KEY ("waivedByRequestId") REFERENCES "RdFineWaiveRequest"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RdFineWaiveRequest" ADD CONSTRAINT "RdFineWaiveRequest_recurringDepositId_fkey" FOREIGN KEY ("recurringDepositId") REFERENCES "RecurringDeposit"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RdFineWaiveRequestMonth" ADD CONSTRAINT "RdFineWaiveRequestMonth_requestId_fkey" FOREIGN KEY ("requestId") REFERENCES "RdFineWaiveRequest"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Loan" ADD CONSTRAINT "Loan_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
