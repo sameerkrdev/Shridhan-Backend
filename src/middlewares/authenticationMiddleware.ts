@@ -60,7 +60,13 @@ export const authenticaionMiddleware = () => {
       }
 
       const societyId =
-        (req.headers["x-society-id"] as string | undefined) ?? validatedQuery.data.societyId;
+        authorizedReq.membership?.societyId ??
+        (req.headers["x-society-id"] as string | undefined) ??
+        validatedQuery.data.societyId ??
+        (typeof (req.body as { societyId?: unknown })?.societyId === "string"
+          ? (req.body as { societyId: string }).societyId
+          : undefined) ??
+        (typeof req.params.societyId === "string" ? req.params.societyId : undefined);
 
       if (societyId) {
         const membership = await prisma.membership.findFirst({

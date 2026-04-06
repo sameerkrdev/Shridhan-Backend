@@ -36,10 +36,28 @@ const computeFdMaturityAmount = (
     maturityCalculationMethod: MaturityCalculationMethod;
     maturityAmountPerHundred: Prisma.Decimal;
     maturityMultiple: Prisma.Decimal;
+    duration: number;
   },
 ) => {
   if (projectType.maturityCalculationMethod === "MULTIPLE_OF_PRINCIPAL") {
     return depositAmount.mul(projectType.maturityMultiple);
+  }
+  const method = projectType.maturityCalculationMethod;
+  const usesAnnualRateOnPrincipal =
+    method === "INTEREST_MATURITY" ||
+    method === "SIMPLE_INTEREST" ||
+    method === "COMPOUNDING_INTEREST";
+  if (usesAnnualRateOnPrincipal) {
+    const ratePercent = projectType.maturityAmountPerHundred;
+    const years = projectType.duration / 12;
+    if (method === "COMPOUNDING_INTEREST") {
+      const p = depositAmount.toNumber();
+      const r = ratePercent.toNumber() / 100;
+      const maturity = p * Math.pow(1 + r, years);
+      return new Prisma.Decimal(maturity.toFixed(2));
+    }
+    const interest = depositAmount.mul(ratePercent).div(100).mul(new Prisma.Decimal(years));
+    return depositAmount.add(interest);
   }
   return depositAmount.div(100).mul(projectType.maturityAmountPerHundred);
 };
@@ -50,11 +68,16 @@ export const createProjectType = async (
     name: string;
     duration: number;
     minimumAmount: number;
-    maturityCalculationMethod: "PER_RS_100" | "MULTIPLE_OF_PRINCIPAL";
+    maturityCalculationMethod:
+      | "PER_RS_100"
+      | "MULTIPLE_OF_PRINCIPAL"
+      | "INTEREST_MATURITY"
+      | "SIMPLE_INTEREST"
+      | "COMPOUNDING_INTEREST";
     maturityValue: number;
   },
 ) => {
-  const isPerRs100 = data.maturityCalculationMethod === "PER_RS_100";
+  const isMultiple = data.maturityCalculationMethod === "MULTIPLE_OF_PRINCIPAL";
   return prisma.$transaction(async (tx) => {
     const projectType = await tx.fixedDepositProjectType.create({
       data: {
@@ -62,12 +85,12 @@ export const createProjectType = async (
         duration: data.duration,
         minimumAmount: new Prisma.Decimal(data.minimumAmount),
         maturityCalculationMethod: data.maturityCalculationMethod,
-        maturityAmountPerHundred: isPerRs100
-          ? new Prisma.Decimal(data.maturityValue)
-          : new Prisma.Decimal(0),
-        maturityMultiple: isPerRs100
+        maturityAmountPerHundred: isMultiple
           ? new Prisma.Decimal(0)
           : new Prisma.Decimal(data.maturityValue),
+        maturityMultiple: isMultiple
+          ? new Prisma.Decimal(data.maturityValue)
+          : new Prisma.Decimal(0),
         societyId: actor.societyId,
         createdBy: actor.userId,
       },

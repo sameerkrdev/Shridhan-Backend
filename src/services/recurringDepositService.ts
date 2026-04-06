@@ -288,26 +288,24 @@ export const createRdProjectType = async (
   return prisma.$transaction(async (tx) => {
     const projectType = await tx.recurringDepositProjectType.create({
       data: {
-      name: data.name,
-      duration: data.duration,
-      minimumMonthlyAmount: new Prisma.Decimal(data.minimumMonthlyAmount),
-      maturityPerHundred: new Prisma.Decimal(data.maturityPerHundred),
-      fineCalculationMethod: data.fineCalculationMethod,
-      fixedOverdueFineAmount:
-        data.fineCalculationMethod === RdFineCalculationMethod.FIXED_PER_STREAK_UNIT
-          ? new Prisma.Decimal(data.fixedOverdueFineAmount ?? 0)
-          : null,
-      fineRatePerHundred:
-        data.fineCalculationMethod === RdFineCalculationMethod.PROPORTIONAL_PER_HUNDRED
-          ? new Prisma.Decimal(data.fineRatePerHundred)
-          : new Prisma.Decimal(0),
-      graceDays: data.graceDays,
-      penaltyMultiplier:
-        data.penaltyMultiplier !== undefined
-          ? new Prisma.Decimal(data.penaltyMultiplier)
-          : null,
-      penaltyStartMonth: data.penaltyStartMonth ?? null,
-      societyId: actor.societyId,
+        name: data.name,
+        duration: data.duration,
+        minimumMonthlyAmount: new Prisma.Decimal(data.minimumMonthlyAmount),
+        maturityPerHundred: new Prisma.Decimal(data.maturityPerHundred),
+        fineCalculationMethod: data.fineCalculationMethod,
+        fixedOverdueFineAmount:
+          data.fineCalculationMethod === RdFineCalculationMethod.FIXED_PER_STREAK_UNIT
+            ? new Prisma.Decimal(data.fixedOverdueFineAmount ?? 0)
+            : null,
+        fineRatePerHundred:
+          data.fineCalculationMethod === RdFineCalculationMethod.PROPORTIONAL_PER_HUNDRED
+            ? new Prisma.Decimal(data.fineRatePerHundred)
+            : new Prisma.Decimal(0),
+        graceDays: data.graceDays,
+        penaltyMultiplier:
+          data.penaltyMultiplier !== undefined ? new Prisma.Decimal(data.penaltyMultiplier) : null,
+        penaltyStartMonth: data.penaltyStartMonth ?? null,
+        societyId: actor.societyId,
         createdBy: actor.userId,
       },
     });
@@ -357,10 +355,10 @@ export const softDeleteRdProjectType = async (
     const deleted = await tx.recurringDepositProjectType.update({
       where: { id: projectTypeId },
       data: {
-      isDeleted: true,
-      deletedAt: new Date(),
-      isArchived: true,
-      updatedBy: actor.userId,
+        isDeleted: true,
+        deletedAt: new Date(),
+        isArchived: true,
+        updatedBy: actor.userId,
       },
     });
     await logActivity(tx, actor, {
@@ -372,7 +370,10 @@ export const softDeleteRdProjectType = async (
   });
 };
 
-export const createRdAccount = async (actor: Prisma.MembershipModel, data: CreateRdAccountInput) => {
+export const createRdAccount = async (
+  actor: Prisma.MembershipModel,
+  data: CreateRdAccountInput,
+) => {
   if (data.rd.monthlyAmount <= 0) {
     throw createHttpError(400, "Monthly amount must be greater than 0");
   }
@@ -544,10 +545,7 @@ export const createRdAccount = async (actor: Prisma.MembershipModel, data: Creat
         (s, a) => s.add(a.principalApplied),
         new Prisma.Decimal(0),
       );
-      const totalFine = allocations.reduce(
-        (s, a) => s.add(a.fineApplied),
-        new Prisma.Decimal(0),
-      );
+      const totalFine = allocations.reduce((s, a) => s.add(a.fineApplied), new Prisma.Decimal(0));
 
       const transactionRow = await tx.recurringDepositTransaction.create({
         data: {
@@ -575,7 +573,9 @@ export const createRdAccount = async (actor: Prisma.MembershipModel, data: Creat
           },
         });
 
-        const inst = instRows.find((r: RecurringDepositInstallment) => r.id === alloc.installmentId);
+        const inst = instRows.find(
+          (r: RecurringDepositInstallment) => r.id === alloc.installmentId,
+        );
         if (!inst) continue;
         const newPaid = inst.paidPrincipal.add(alloc.principalApplied);
         await tx.recurringDepositInstallment.update({
@@ -651,13 +651,7 @@ export const listRdAccounts = async (
   societyId: string,
   paging: { page: number; pageSize: number },
   sorting?: {
-    sortBy?:
-      | "id"
-      | "customer_name"
-      | "phone"
-      | "monthly_amount"
-      | "maturity_date"
-      | "status";
+    sortBy?: "id" | "customer_name" | "phone" | "monthly_amount" | "maturity_date" | "status";
     sortOrder?: "asc" | "desc";
   },
   includeDeleted = false,
@@ -735,7 +729,7 @@ export const listRdAccounts = async (
 };
 
 export const getRdDetail = async (rdId: string, societyId: string) => {
-  const rd = await prisma.recurringDeposit.findFirst({
+  const rd = (await prisma.recurringDeposit.findFirst({
     where: {
       id: rdId,
       isDeleted: false,
@@ -764,7 +758,7 @@ export const getRdDetail = async (rdId: string, societyId: string) => {
         include: { allocations: { include: { waiveRequest: true } } },
       },
     },
-  }) as Prisma.RecurringDepositGetPayload<{
+  })) as Prisma.RecurringDepositGetPayload<{
     include: {
       customer: { include: { nominees: true } };
       projectType: true;
@@ -920,7 +914,7 @@ export const previewRdPayment = async (
   rdId: string,
   input: { amount?: number; months?: number[] } & SkipFineInput,
 ) => {
-  const rd = await prisma.recurringDeposit.findFirst({
+  const rd = (await prisma.recurringDeposit.findFirst({
     where: {
       id: rdId,
       isDeleted: false,
@@ -932,7 +926,7 @@ export const previewRdPayment = async (
         orderBy: { monthIndex: "asc" },
       },
     },
-  }) as Prisma.RecurringDepositGetPayload<{
+  })) as Prisma.RecurringDepositGetPayload<{
     include: { installments: true };
   }> | null;
 
@@ -945,21 +939,27 @@ export const previewRdPayment = async (
   const lines = computeDueLines(toInstallmentInputs(rd.installments), params, now);
 
   const monthFilter = validateMonthFilter(input.months, rd.installments);
-  const waiveContext = await resolveSkipFineFromWaiveRequest(prisma, societyId, rdId, input.waiveRequestId);
+  const waiveContext = await resolveSkipFineFromWaiveRequest(
+    prisma,
+    societyId,
+    rdId,
+    input.waiveRequestId,
+  );
   const skipFinePolicy = input.skipFinePolicy ?? "none";
   const skipFineMonthIndices = waiveContext.requestId
     ? waiveContext.skipFineMonthIndices
     : resolveSkipFineMonthIndices(
-      skipFinePolicy,
-      monthFilter,
-      input.skipFineMonths,
-      lines,
-      rd.installments,
-    );
+        skipFinePolicy,
+        monthFilter,
+        input.skipFineMonths,
+        lines,
+        rd.installments,
+      );
   const effectiveSkipPolicy = waiveContext.requestId ? "selected" : skipFinePolicy;
-  const maxDue = effectiveSkipPolicy === "none"
-    ? sumTotalDue(lines, monthFilter)
-    : sumMaxAllocatable(lines, monthFilter, skipFineMonthIndices);
+  const maxDue =
+    effectiveSkipPolicy === "none"
+      ? sumTotalDue(lines, monthFilter)
+      : sumMaxAllocatable(lines, monthFilter, skipFineMonthIndices);
   let amountDecimal: Prisma.Decimal;
   if (input.amount !== undefined) {
     amountDecimal = new Prisma.Decimal(input.amount);
@@ -973,24 +973,26 @@ export const previewRdPayment = async (
     amountDecimal = new Prisma.Decimal(0);
   }
 
-  const allocationResult = effectiveSkipPolicy === "none"
-    ? (() => {
-      const standard = fifoAllocatePayment(lines, amountDecimal, monthFilter);
-      return {
-        allocations: standard.allocations,
-        unallocated: standard.unallocated,
-        deferredFineDeltas: [] as {
-          installmentId: string;
-          monthIndex: number;
-          deferredFineDelta: Prisma.Decimal;
-        }[],
-      };
-    })()
-    : fifoAllocatePaymentWithFineSkip(lines, amountDecimal, monthFilter, skipFineMonthIndices);
+  const allocationResult =
+    effectiveSkipPolicy === "none"
+      ? (() => {
+          const standard = fifoAllocatePayment(lines, amountDecimal, monthFilter);
+          return {
+            allocations: standard.allocations,
+            unallocated: standard.unallocated,
+            deferredFineDeltas: [] as {
+              installmentId: string;
+              monthIndex: number;
+              deferredFineDelta: Prisma.Decimal;
+            }[],
+          };
+        })()
+      : fifoAllocatePaymentWithFineSkip(lines, amountDecimal, monthFilter, skipFineMonthIndices);
   const { allocations, unallocated } = allocationResult;
-  const deferredFineDeltas = waiveContext.requestId && !waiveContext.reduceFromMaturity
-    ? []
-    : allocationResult.deferredFineDeltas;
+  const deferredFineDeltas =
+    waiveContext.requestId && !waiveContext.reduceFromMaturity
+      ? []
+      : allocationResult.deferredFineDeltas;
 
   return {
     maxDue: maxDue.toString(),
@@ -1033,7 +1035,7 @@ export const payRd = async (
   }
 
   return prisma.$transaction(async (tx) => {
-    const rd = await tx.recurringDeposit.findFirst({
+    const rd = (await tx.recurringDeposit.findFirst({
       where: {
         id: rdId,
         isDeleted: false,
@@ -1045,7 +1047,7 @@ export const payRd = async (
           orderBy: { monthIndex: "asc" },
         },
       },
-    }) as Prisma.RecurringDepositGetPayload<{
+    })) as Prisma.RecurringDepositGetPayload<{
       include: {
         installments: true;
         transactions: { include: { allocations: { include: { waiveRequest: true } } } };
@@ -1066,44 +1068,52 @@ export const payRd = async (
     const lineByInstallmentId = new Map(lines.map((l) => [l.installmentId, l] as const));
 
     const monthFilter = validateMonthFilter(data.months, rd.installments);
-    const waiveContext = await resolveSkipFineFromWaiveRequest(tx, actor.societyId, rdId, data.waiveRequestId);
+    const waiveContext = await resolveSkipFineFromWaiveRequest(
+      tx,
+      actor.societyId,
+      rdId,
+      data.waiveRequestId,
+    );
     const skipFinePolicy = data.skipFinePolicy ?? "none";
     const skipFineMonthIndices = waiveContext.requestId
       ? waiveContext.skipFineMonthIndices
       : resolveSkipFineMonthIndices(
-        skipFinePolicy,
-        monthFilter,
-        data.skipFineMonths,
-        lines,
-        rd.installments,
-      );
+          skipFinePolicy,
+          monthFilter,
+          data.skipFineMonths,
+          lines,
+          rd.installments,
+        );
     const effectiveSkipPolicy = waiveContext.requestId ? "selected" : skipFinePolicy;
-    const maxDue = effectiveSkipPolicy === "none"
-      ? sumTotalDue(lines, monthFilter)
-      : sumMaxAllocatable(lines, monthFilter, skipFineMonthIndices);
+    const maxDue =
+      effectiveSkipPolicy === "none"
+        ? sumTotalDue(lines, monthFilter)
+        : sumMaxAllocatable(lines, monthFilter, skipFineMonthIndices);
     const payAmount = new Prisma.Decimal(data.amount);
     if (payAmount.gt(maxDue)) {
       throw createHttpError(400, "Payment exceeds total due");
     }
 
-    const allocationResult = effectiveSkipPolicy === "none"
-      ? (() => {
-        const standard = fifoAllocatePayment(lines, payAmount, monthFilter);
-        return {
-          allocations: standard.allocations,
-          unallocated: standard.unallocated,
-          deferredFineDeltas: [] as {
-            installmentId: string;
-            monthIndex: number;
-            deferredFineDelta: Prisma.Decimal;
-          }[],
-        };
-      })()
-      : fifoAllocatePaymentWithFineSkip(lines, payAmount, monthFilter, skipFineMonthIndices);
+    const allocationResult =
+      effectiveSkipPolicy === "none"
+        ? (() => {
+            const standard = fifoAllocatePayment(lines, payAmount, monthFilter);
+            return {
+              allocations: standard.allocations,
+              unallocated: standard.unallocated,
+              deferredFineDeltas: [] as {
+                installmentId: string;
+                monthIndex: number;
+                deferredFineDelta: Prisma.Decimal;
+              }[],
+            };
+          })()
+        : fifoAllocatePaymentWithFineSkip(lines, payAmount, monthFilter, skipFineMonthIndices);
     const { allocations, unallocated } = allocationResult;
-    const deferredFineDeltas = waiveContext.requestId && !waiveContext.reduceFromMaturity
-      ? []
-      : allocationResult.deferredFineDeltas;
+    const deferredFineDeltas =
+      waiveContext.requestId && !waiveContext.reduceFromMaturity
+        ? []
+        : allocationResult.deferredFineDeltas;
     if (unallocated.gt(0)) {
       throw createHttpError(400, "Could not allocate payment");
     }
@@ -1112,10 +1122,7 @@ export const payRd = async (
       (s, a) => s.add(a.principalApplied),
       new Prisma.Decimal(0),
     );
-    const totalFine = allocations.reduce(
-      (s, a) => s.add(a.fineApplied),
-      new Prisma.Decimal(0),
-    );
+    const totalFine = allocations.reduce((s, a) => s.add(a.fineApplied), new Prisma.Decimal(0));
 
     const transactionRow = await tx.recurringDepositTransaction.create({
       data: {
@@ -1139,11 +1146,13 @@ export const payRd = async (
 
     for (const alloc of allocations) {
       const dueLine = lineByInstallmentId.get(alloc.installmentId);
-      const waiveFineForLine = dueLine && waiveContext.requestId
-        && skipFineMonthIndices.has(alloc.monthIndex)
-        && alloc.principalApplied.gte(dueLine.remainingPrincipal)
-        ? dueLine.fine
-        : new Prisma.Decimal(0);
+      const waiveFineForLine =
+        dueLine &&
+        waiveContext.requestId &&
+        skipFineMonthIndices.has(alloc.monthIndex) &&
+        alloc.principalApplied.gte(dueLine.remainingPrincipal)
+          ? dueLine.fine
+          : new Prisma.Decimal(0);
       await tx.recurringDepositPaymentAllocation.create({
         data: {
           transactionId: transactionRow.id,
@@ -1156,7 +1165,9 @@ export const payRd = async (
         },
       });
 
-      const inst = rd.installments.find((r: RecurringDepositInstallment) => r.id === alloc.installmentId);
+      const inst = rd.installments.find(
+        (r: RecurringDepositInstallment) => r.id === alloc.installmentId,
+      );
       if (!inst) continue;
       const newPaid = inst.paidPrincipal.add(alloc.principalApplied);
       const deferredDelta = deferredMap.get(alloc.installmentId) ?? new Prisma.Decimal(0);
@@ -1225,10 +1236,13 @@ export const payRd = async (
 export const withdrawRd = async (
   actor: Prisma.MembershipModel,
   rdId: string,
-  data: PaymentMetaInput & { deductDeferredFinesFromMaturity?: boolean; fineDeductionMode?: "all" | "marked_only" },
+  data: PaymentMetaInput & {
+    deductDeferredFinesFromMaturity?: boolean;
+    fineDeductionMode?: "all" | "marked_only";
+  },
 ) => {
   return prisma.$transaction(async (tx) => {
-    const rd = await tx.recurringDeposit.findFirst({
+    const rd = (await tx.recurringDeposit.findFirst({
       where: {
         id: rdId,
         isDeleted: false,
@@ -1244,7 +1258,7 @@ export const withdrawRd = async (
           include: { allocations: { include: { waiveRequest: true } } },
         },
       },
-    }) as Prisma.RecurringDepositGetPayload<{
+    })) as Prisma.RecurringDepositGetPayload<{
       include: {
         installments: true;
         transactions: { include: { allocations: { include: { waiveRequest: true } } } };
@@ -1278,21 +1292,25 @@ export const withdrawRd = async (
     const totalMarkedWaiveFromMaturity = rd.transactions.reduce(
       (txSum: Prisma.Decimal, txRow: (typeof rd.transactions)[number]) =>
         txSum.add(
-          txRow.allocations.reduce((allocSum: Prisma.Decimal, alloc: (typeof txRow.allocations)[number]) => {
-            if (alloc.waiveRequest?.reduceFromMaturity !== true) return allocSum;
-            return allocSum.add(alloc.waivedFineAmount);
-          }, new Prisma.Decimal(0)),
+          txRow.allocations.reduce(
+            (allocSum: Prisma.Decimal, alloc: (typeof txRow.allocations)[number]) => {
+              if (alloc.waiveRequest?.reduceFromMaturity !== true) return allocSum;
+              return allocSum.add(alloc.waivedFineAmount);
+            },
+            new Prisma.Decimal(0),
+          ),
         ),
       new Prisma.Decimal(0),
     );
 
-    const deductionMode = data.fineDeductionMode
-      ?? (data.deductDeferredFinesFromMaturity ? "all" : undefined);
-    const deductionAmount = deductionMode === "marked_only"
-      ? totalMarkedWaiveFromMaturity
-      : deductionMode === "all"
-        ? totalDeferredFines
-        : new Prisma.Decimal(0);
+    const deductionMode =
+      data.fineDeductionMode ?? (data.deductDeferredFinesFromMaturity ? "all" : undefined);
+    const deductionAmount =
+      deductionMode === "marked_only"
+        ? totalMarkedWaiveFromMaturity
+        : deductionMode === "all"
+          ? totalDeferredFines
+          : new Prisma.Decimal(0);
 
     if (totalDeferredFines.gt(0) && deductionAmount.lte(0)) {
       throw createHttpError(

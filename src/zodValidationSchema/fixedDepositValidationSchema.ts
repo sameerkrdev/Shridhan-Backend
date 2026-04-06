@@ -33,7 +33,12 @@ const upiIdSchema = z
   .regex(/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z]{2,}$/, "UPI ID must be valid (example@bank)");
 const relationSchema = z.string().trim().min(2, "Relation is required").max(120);
 
-const maturityCalculationMethodSchema = z.enum(["PER_RS_100", "MULTIPLE_OF_PRINCIPAL"]);
+const maturityCalculationMethodSchema = z.enum([
+  "PER_RS_100",
+  "MULTIPLE_OF_PRINCIPAL",
+  "SIMPLE_INTEREST",
+  "COMPOUNDING_INTEREST",
+]);
 
 const createProjectTypeBodySchema = z
   .object({
@@ -49,6 +54,17 @@ const createProjectTypeBodySchema = z
         ctx.addIssue({
           code: "custom",
           message: "Maturity amount per hundred must be between 1 and 100000",
+          path: ["maturityValue"],
+        });
+      }
+    } else if (
+      data.maturityCalculationMethod === "SIMPLE_INTEREST" ||
+      data.maturityCalculationMethod === "COMPOUNDING_INTEREST"
+    ) {
+      if (data.maturityValue < 0.01 || data.maturityValue > 100) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Annual interest rate must be between 0.01 and 100",
           path: ["maturityValue"],
         });
       }
@@ -225,7 +241,9 @@ export const updateFdAccountSchema = z.object({
         .max(5, "You can add up to 5 nominees only"),
       documents: z
         .object({
-          updates: z.array(z.object({ id: uuidSchema, displayName: z.string().trim().min(1).max(255) })).optional(),
+          updates: z
+            .array(z.object({ id: uuidSchema, displayName: z.string().trim().min(1).max(255) }))
+            .optional(),
           deleteIds: z.array(uuidSchema).optional(),
         })
         .optional(),

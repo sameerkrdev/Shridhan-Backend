@@ -741,6 +741,9 @@ enum CustomerAccountType {
 enum MaturityCalculationMethod {
   PER_RS_100
   MULTIPLE_OF_PRINCIPAL
+  INTEREST_MATURITY
+  SIMPLE_INTEREST
+  COMPOUNDING_INTEREST
 }
 
 enum MisCalculationMethod {
