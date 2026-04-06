@@ -222,7 +222,10 @@ export const createRdFineWaiveRequest = async (
     expiresAt: request.expiresAt.toISOString(),
   });
 
-  const frontendBaseUrl = env.FRONTEND_URLS.split(",").map((url) => url.trim()).find(Boolean) ?? "";
+  const frontendBaseUrl =
+    env.FRONTEND_URLS.split(",")
+      .map((url) => url.trim())
+      .find(Boolean) ?? "";
   const approversWithEmail = approvers.filter((m) => Boolean(m.user.email));
   if (approversWithEmail.length) {
     for (const approver of approversWithEmail) {

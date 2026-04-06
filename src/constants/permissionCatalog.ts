@@ -55,7 +55,8 @@ export const PERMISSION_RESOURCES: PermissionResourceMeta[] = [
   {
     key: "recurring_deposit",
     label: "Recurring Deposit Management",
-    description: "Manage RD project types, accounts, installments, payments, and maturity withdrawal.",
+    description:
+      "Manage RD project types, accounts, installments, payments, and maturity withdrawal.",
   },
 ];
 
@@ -178,6 +179,20 @@ export const PERMISSION_DEFINITIONS: PermissionMeta[] = [
     action: "add_transaction",
     label: "Add Fixed Deposit Transactions",
     description: "Record new transactions for fixed deposit accounts.",
+  },
+  {
+    key: "fixed_deposit.request_early_payout",
+    resource: "fixed_deposit",
+    action: "request_early_payout",
+    label: "Request FD Early Payout",
+    description: "Create early maturity payout requests before tenure end.",
+  },
+  {
+    key: "fixed_deposit.approve_early_payout",
+    resource: "fixed_deposit",
+    action: "approve_early_payout",
+    label: "Approve FD Early Payout",
+    description: "Approve or reject FD early payout requests.",
   },
   {
     key: "fixed_deposit.update_status",

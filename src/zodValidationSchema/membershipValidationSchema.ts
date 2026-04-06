@@ -3,6 +3,22 @@ import { z } from "zod";
 const membershipStatusEnum = z.enum(["active", "suspended"]);
 const idSchema = z.string().min(1, "Invalid id");
 
+/** When the value looks like an email (contains @), require a valid email format. */
+const refineEmailOrPhoneShape = (
+  val: string,
+  ctx: z.core.$RefinementCtx,
+  message = "Invalid email",
+) => {
+  if (!val.includes("@")) return;
+  const result = z.email(message).safeParse(val);
+  if (!result.success) {
+    ctx.addIssue({
+      code: "custom",
+      message: result.error.issues[0]?.message ?? message,
+    });
+  }
+};
+
 const customRoleBodySchema = z.object({
   name: z.string().min(2, "Role name is required").max(50),
   permissions: z.array(z.string().min(1)).min(1, "At least one permission is required"),
@@ -10,7 +26,11 @@ const customRoleBodySchema = z.object({
 
 export const searchUserValidationSchema = z.object({
   body: z.object({
-    query: z.string().min(1, "Search query is required"),
+    query: z
+      .string()
+      .trim()
+      .min(1, "Search query is required")
+      .superRefine((val, ctx) => refineEmailOrPhoneShape(val, ctx)),
   }),
 });
 
@@ -23,7 +43,14 @@ export const listMembersValidationSchema = z.object({
 export const addMemberValidationSchema = z.object({
   body: z.object({
     userId: idSchema.optional(),
-    emailOrPhone: z.string().optional(),
+    emailOrPhone: z
+      .string()
+      .trim()
+      .optional()
+      .superRefine((val, ctx) => {
+        if (!val) return;
+        refineEmailOrPhoneShape(val, ctx);
+      }),
     name: z.string().min(2).optional(),
     email: z.email("Invalid email"),
     phone: z.string().min(10).optional(),

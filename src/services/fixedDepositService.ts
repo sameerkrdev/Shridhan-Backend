@@ -2,6 +2,8 @@ import prisma from "@/config/prisma.js";
 import {
   Prisma,
   CustomerAccountType,
+  FdEarlyPayoutInvalidationReason,
+  FdEarlyPayoutRequestStatus,
   type MaturityCalculationMethod,
   type PaymentMethod,
   ServiceType,
@@ -16,6 +18,7 @@ import {
 } from "@/services/r2StorageService.js";
 import { logActivity } from "@/services/activityService.js";
 import { ActivityActionType, ActivityEntityType } from "@/generated/prisma/client.js";
+import { assertRecalculateFeasible, startOfDayUtc } from "@/services/fdEarlyPayoutService.js";
 
 const assertMembership = (req: { membership?: Prisma.MembershipModel }) => {
   if (!req.membership) {
@@ -30,16 +33,34 @@ const calculateMaturityDate = (startDate: Date, durationInMonths: number) => {
   return maturityDate;
 };
 
-const computeFdMaturityAmount = (
+export const computeFdMaturityAmount = (
   depositAmount: Prisma.Decimal,
   projectType: {
     maturityCalculationMethod: MaturityCalculationMethod;
     maturityAmountPerHundred: Prisma.Decimal;
     maturityMultiple: Prisma.Decimal;
+    duration: number;
   },
 ) => {
   if (projectType.maturityCalculationMethod === "MULTIPLE_OF_PRINCIPAL") {
     return depositAmount.mul(projectType.maturityMultiple);
+  }
+  const method = projectType.maturityCalculationMethod;
+  const usesAnnualRateOnPrincipal =
+    method === "INTEREST_MATURITY" ||
+    method === "SIMPLE_INTEREST" ||
+    method === "COMPOUNDING_INTEREST";
+  if (usesAnnualRateOnPrincipal) {
+    const ratePercent = projectType.maturityAmountPerHundred;
+    const years = projectType.duration / 12;
+    if (method === "COMPOUNDING_INTEREST") {
+      const p = depositAmount.toNumber();
+      const r = ratePercent.toNumber() / 100;
+      const maturity = p * Math.pow(1 + r, years);
+      return new Prisma.Decimal(maturity.toFixed(2));
+    }
+    const interest = depositAmount.mul(ratePercent).div(100).mul(new Prisma.Decimal(years));
+    return depositAmount.add(interest);
   }
   return depositAmount.div(100).mul(projectType.maturityAmountPerHundred);
 };
@@ -50,11 +71,16 @@ export const createProjectType = async (
     name: string;
     duration: number;
     minimumAmount: number;
-    maturityCalculationMethod: "PER_RS_100" | "MULTIPLE_OF_PRINCIPAL";
+    maturityCalculationMethod:
+      | "PER_RS_100"
+      | "MULTIPLE_OF_PRINCIPAL"
+      | "INTEREST_MATURITY"
+      | "SIMPLE_INTEREST"
+      | "COMPOUNDING_INTEREST";
     maturityValue: number;
   },
 ) => {
-  const isPerRs100 = data.maturityCalculationMethod === "PER_RS_100";
+  const isMultiple = data.maturityCalculationMethod === "MULTIPLE_OF_PRINCIPAL";
   return prisma.$transaction(async (tx) => {
     const projectType = await tx.fixedDepositProjectType.create({
       data: {
@@ -62,12 +88,12 @@ export const createProjectType = async (
         duration: data.duration,
         minimumAmount: new Prisma.Decimal(data.minimumAmount),
         maturityCalculationMethod: data.maturityCalculationMethod,
-        maturityAmountPerHundred: isPerRs100
-          ? new Prisma.Decimal(data.maturityValue)
-          : new Prisma.Decimal(0),
-        maturityMultiple: isPerRs100
+        maturityAmountPerHundred: isMultiple
           ? new Prisma.Decimal(0)
           : new Prisma.Decimal(data.maturityValue),
+        maturityMultiple: isMultiple
+          ? new Prisma.Decimal(data.maturityValue)
+          : new Prisma.Decimal(0),
         societyId: actor.societyId,
         createdBy: actor.userId,
       },
@@ -221,18 +247,18 @@ export const createFdAccount = async (
   }
 
   return prisma.$transaction(async (tx) => {
-    const existingCustomer = await tx.customer.findFirst({
-      where: {
-        societyId: actor.societyId,
-        phone: data.customer.phone,
-        isDeleted: false,
-      },
-      select: { id: true },
-    });
+    // const existingCustomer = await tx.customer.findFirst({
+    //   where: {
+    //     societyId: actor.societyId,
+    //     phone: data.customer.phone,
+    //     isDeleted: false,
+    //   },
+    //   select: { id: true },
+    // });
 
-    if (existingCustomer) {
-      throw createHttpError(409, "Customer phone already exists in this society");
-    }
+    // if (existingCustomer) {
+    //   throw createHttpError(409, "Customer phone already exists in this society");
+    // }
 
     const projectType = await tx.fixedDepositProjectType.findFirst({
       where: {
@@ -306,6 +332,8 @@ export const createFdAccount = async (
 
     const fixedDeposit = await tx.fixDeposit.create({
       data: {
+        originalPrincipalAmount: depositAmount,
+        originalMaturityAmount: maturityAmount,
         principalAmount: depositAmount,
         startDate: new Date(data.fd.startDate),
         maturityDate,
@@ -646,6 +674,7 @@ export const addTransaction = async (
     bankName?: string;
     chequeNumber?: string;
     month?: number;
+    fdEarlyPayoutRequestId?: string;
   },
 ) => {
   if (data.amount <= 0) {
@@ -665,6 +694,9 @@ export const addTransaction = async (
       id: true,
       principalAmount: true,
       maturityAmount: true,
+      maturityDate: true,
+      status: true,
+      projectType: true,
       transactions: {
         where: { isDeleted: false },
         select: { type: true, amount: true },
@@ -697,7 +729,22 @@ export const addTransaction = async (
     }
   }
 
+  const isBeforeMaturity = startOfDayUtc(new Date()) < startOfDayUtc(fixedDeposit.maturityDate);
+
   if (data.type === TransactionType.PAYOUT) {
+    if (data.fdEarlyPayoutRequestId && !isBeforeMaturity) {
+      throw createHttpError(
+        400,
+        "fdEarlyPayoutRequestId is only valid for payouts before the maturity date",
+      );
+    }
+    if (isBeforeMaturity && !data.fdEarlyPayoutRequestId) {
+      throw createHttpError(
+        400,
+        "Payouts before maturity require an approved early payout request (fdEarlyPayoutRequestId)",
+      );
+    }
+
     const payoutRemaining = fixedDeposit.maturityAmount.sub(totalPayout);
     if (payoutRemaining.lte(0)) {
       throw createHttpError(400, "Maturity payout is already fully paid for this FD account");
@@ -710,29 +757,199 @@ export const addTransaction = async (
     }
   }
 
-  return prisma.$transaction(async (tx) => {
-    const transaction = await tx.fixDepositTransaction.create({
-      data: {
-        type: data.type,
-        amount: incomingAmount,
-        month: data.month ?? null,
-        paymentMethod: data.paymentMethod ?? null,
-        transactionId: data.transactionId ?? null,
-        upiId: data.upiId ?? null,
-        bankName: data.bankName ?? null,
-        chequeNumber: data.chequeNumber ?? null,
-        fixDepositId,
-        createdBy: actor.userId,
-      },
+  return prisma
+    .$transaction(async (tx) => {
+      const fdForTx = await tx.fixDeposit.findFirst({
+        where: {
+          id: fixDepositId,
+          isDeleted: false,
+          customer: {
+            societyId: actor.societyId,
+            isDeleted: false,
+          },
+        },
+        select: {
+          id: true,
+          principalAmount: true,
+          maturityAmount: true,
+          maturityDate: true,
+          status: true,
+          projectType: true,
+          transactions: {
+            where: { isDeleted: false },
+            select: { type: true, amount: true },
+          },
+        },
+      });
+      if (!fdForTx) {
+        throw createHttpError(404, "Fixed deposit account not found");
+      }
+
+      const totalCreditTx = fdForTx.transactions
+        .filter((transaction) => transaction.type === TransactionType.CREDIT)
+        .reduce((sum, transaction) => sum.add(transaction.amount), new Prisma.Decimal(0));
+      const totalPayoutTx = fdForTx.transactions
+        .filter((transaction) => transaction.type === TransactionType.PAYOUT)
+        .reduce((sum, transaction) => sum.add(transaction.amount), new Prisma.Decimal(0));
+
+      if (data.type === TransactionType.CREDIT) {
+        const creditRemainingTx = fdForTx.principalAmount.sub(totalCreditTx);
+        if (creditRemainingTx.lte(0)) {
+          throw createHttpError(
+            400,
+            "Deposit amount is already fully collected for this FD account",
+          );
+        }
+        if (incomingAmount.gt(creditRemainingTx)) {
+          throw createHttpError(
+            400,
+            `Credit amount cannot exceed remaining deposit amount (${creditRemainingTx.toFixed(2)})`,
+          );
+        }
+      }
+
+      const isBeforeMaturityTx = startOfDayUtc(new Date()) < startOfDayUtc(fdForTx.maturityDate);
+
+      if (data.type === TransactionType.PAYOUT) {
+        if (data.fdEarlyPayoutRequestId && !isBeforeMaturityTx) {
+          throw createHttpError(
+            400,
+            "fdEarlyPayoutRequestId is only valid for payouts before the maturity date",
+          );
+        }
+        if (isBeforeMaturityTx && !data.fdEarlyPayoutRequestId) {
+          throw createHttpError(
+            400,
+            "Payouts before maturity require an approved early payout request (fdEarlyPayoutRequestId)",
+          );
+        }
+
+        const payoutRemainingTx = fdForTx.maturityAmount.sub(totalPayoutTx);
+        if (payoutRemainingTx.lte(0)) {
+          throw createHttpError(400, "Maturity payout is already fully paid for this FD account");
+        }
+        if (incomingAmount.gt(payoutRemainingTx)) {
+          throw createHttpError(
+            400,
+            `Payout amount cannot exceed remaining maturity amount (${payoutRemainingTx.toFixed(2)})`,
+          );
+        }
+      }
+
+      let earlyPayoutRequest: {
+        id: string;
+        recalculatePrincipalAndMaturity: boolean;
+        amount: Prisma.Decimal;
+      } | null = null;
+
+      if (data.type === TransactionType.PAYOUT && data.fdEarlyPayoutRequestId) {
+        const req = await tx.fdEarlyPayoutRequest.findUnique({
+          where: { id: data.fdEarlyPayoutRequestId },
+          select: {
+            id: true,
+            fixDepositId: true,
+            amount: true,
+            status: true,
+            recalculatePrincipalAndMaturity: true,
+            linkedTransactions: {
+              where: { isDeleted: false },
+              select: { id: true },
+              take: 1,
+            },
+          },
+        });
+        if (
+          req?.fixDepositId !== fixDepositId ||
+          req.status !== FdEarlyPayoutRequestStatus.APPROVED
+        ) {
+          throw createHttpError(400, "Early payout request is missing or not approved");
+        }
+        if (!incomingAmount.eq(req.amount)) {
+          throw createHttpError(
+            400,
+            `Payout amount must exactly match the approved early payout request (${req.amount.toFixed(2)})`,
+          );
+        }
+        if (req.linkedTransactions.length > 0) {
+          throw createHttpError(400, "Early payout request has already been settled");
+        }
+        const recalcFlag = req.recalculatePrincipalAndMaturity === true;
+        earlyPayoutRequest = {
+          id: req.id,
+          recalculatePrincipalAndMaturity: recalcFlag,
+          amount: req.amount,
+        };
+        if (recalcFlag) {
+          assertRecalculateFeasible(fdForTx, incomingAmount);
+        }
+      }
+
+      const transaction = await tx.fixDepositTransaction.create({
+        data: {
+          type: data.type,
+          amount: incomingAmount,
+          month: data.month ?? null,
+          paymentMethod: data.paymentMethod ?? null,
+          transactionId: data.transactionId ?? null,
+          upiId: data.upiId ?? null,
+          bankName: data.bankName ?? null,
+          chequeNumber: data.chequeNumber ?? null,
+          fixDepositId,
+          fdEarlyPayoutRequestId: earlyPayoutRequest?.id ?? null,
+          createdBy: actor.userId,
+        },
+      });
+
+      if (earlyPayoutRequest) {
+        await tx.fdEarlyPayoutRequest.update({
+          where: { id: earlyPayoutRequest.id },
+          data: {
+            status: FdEarlyPayoutRequestStatus.INVALIDATED,
+            invalidationReason: FdEarlyPayoutInvalidationReason.PAID_ALREADY,
+          },
+        });
+
+        await logActivity(tx, actor, {
+          entityType: ActivityEntityType.FD_ACCOUNT,
+          entityId: fixDepositId,
+          actionType: ActivityActionType.EARLY_PAYOUT_REQUEST_INVALIDATED,
+          metadata: {
+            requestId: earlyPayoutRequest.id,
+            reason: "PAID_ALREADY",
+            transactionId: transaction.id,
+          },
+        });
+
+        if (earlyPayoutRequest.recalculatePrincipalAndMaturity) {
+          const newPrincipal = fdForTx.principalAmount.sub(incomingAmount);
+          const newMaturity = computeFdMaturityAmount(newPrincipal, fdForTx.projectType);
+          await tx.fixDeposit.update({
+            where: { id: fixDepositId },
+            data: {
+              principalAmount: newPrincipal,
+              maturityAmount: newMaturity,
+              updatedBy: actor.userId,
+            },
+          });
+        }
+      }
+
+      await logActivity(tx, actor, {
+        entityType: ActivityEntityType.FD_ACCOUNT,
+        entityId: fixDepositId,
+        actionType: ActivityActionType.TRANSACTION_ADDED,
+        metadata: {
+          type: data.type,
+          amount: data.amount,
+          ...(earlyPayoutRequest?.id ? { fdEarlyPayoutRequestId: earlyPayoutRequest.id } : {}),
+        },
+      });
+      return transaction;
+    })
+    .then(async (transaction) => {
+      const fdDetail = await getFdDetail(fixDepositId, actor.societyId);
+      return { transaction, fdDetail };
     });
-    await logActivity(tx, actor, {
-      entityType: ActivityEntityType.FD_ACCOUNT,
-      entityId: fixDepositId,
-      actionType: ActivityActionType.TRANSACTION_ADDED,
-      metadata: { type: data.type, amount: data.amount },
-    });
-    return transaction;
-  });
 };
 
 export const updateFdAccountStatus = async (

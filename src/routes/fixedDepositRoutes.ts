@@ -5,33 +5,43 @@ import { requirePermission } from "@/middlewares/permissionMiddleware.js";
 import zodValidatorMiddleware from "@/middlewares/zodValidationMiddleware.js";
 import {
   addTransactionSchema,
+  approveFdEarlyPayoutRequestSchema,
   completeFdDocumentUploadSchema,
   createFdAccountSchema,
+  createFdEarlyPayoutRequestSchema,
   createProjectTypeSchema,
   deleteProjectTypeSchema,
   deleteFdAccountSchema,
   getFdDetailSchema,
   listFdAccountsSchema,
+  listFdEarlyPayoutRequestsSchema,
+  listPendingFdEarlyPayoutRequestsSchema,
   listProjectTypesSchema,
+  rejectFdEarlyPayoutRequestSchema,
   requestFdDocumentUploadUrlSchema,
   updateFdAccountSchema,
   updateFdStatusSchema,
   updateProjectTypeStatusSchema,
 } from "@/zodValidationSchema/fixedDepositValidationSchema.js";
 import {
+  approveEarlyPayoutRequest,
   changeFixedDepositProjectTypeStatus,
   changeFixedDepositStatus,
+  createEarlyPayoutRequest,
   createFdDocumentUploadUrl,
   createFdProjectType,
   createFixedDepositAccount,
   createFixedDepositTransaction,
   deleteFixedDepositProjectType,
   deleteFixedDepositAccount,
+  getEarlyPayoutRequests,
   getFdReferrers,
   getFdProjectTypes,
   getFixedDepositDetail,
   getFixedDeposits,
+  getPendingEarlyPayoutRequests,
   markFdDocumentUploaded,
+  rejectEarlyPayoutRequest,
   updateFixedDepositAccount,
 } from "@/controllers/fixedDepositController.js";
 import type { IAuthorizedRequest } from "@/types/authType.js";
@@ -104,6 +114,33 @@ router.get(
 );
 
 router.get(
+  "/early-payout-requests/pending",
+  auth,
+  billingGate,
+  requirePermission("approve_early_payout", "fixed_deposit"),
+  zodValidatorMiddleware(listPendingFdEarlyPayoutRequestsSchema),
+  (req, res, next) => getPendingEarlyPayoutRequests(req as IAuthorizedRequest, res, next),
+);
+
+router.post(
+  "/early-payout-requests/:requestId/approve",
+  auth,
+  billingGate,
+  requirePermission("approve_early_payout", "fixed_deposit"),
+  zodValidatorMiddleware(approveFdEarlyPayoutRequestSchema),
+  (req, res, next) => approveEarlyPayoutRequest(req as IAuthorizedRequest, res, next),
+);
+
+router.post(
+  "/early-payout-requests/:requestId/reject",
+  auth,
+  billingGate,
+  requirePermission("approve_early_payout", "fixed_deposit"),
+  zodValidatorMiddleware(rejectFdEarlyPayoutRequestSchema),
+  (req, res, next) => rejectEarlyPayoutRequest(req as IAuthorizedRequest, res, next),
+);
+
+router.get(
   "/",
   auth,
   billingGate,
@@ -119,6 +156,24 @@ router.get(
   requirePermission("read", "fixed_deposit"),
   zodValidatorMiddleware(getFdDetailSchema),
   (req, res, next) => getFixedDepositDetail(req as IAuthorizedRequest, res, next),
+);
+
+router.post(
+  "/:id/early-payout-requests",
+  auth,
+  billingGate,
+  requirePermission("request_early_payout", "fixed_deposit"),
+  zodValidatorMiddleware(createFdEarlyPayoutRequestSchema),
+  (req, res, next) => createEarlyPayoutRequest(req as IAuthorizedRequest, res, next),
+);
+
+router.get(
+  "/:id/early-payout-requests",
+  auth,
+  billingGate,
+  requirePermission("read", "fixed_deposit"),
+  zodValidatorMiddleware(listFdEarlyPayoutRequestsSchema),
+  (req, res, next) => getEarlyPayoutRequests(req as IAuthorizedRequest, res, next),
 );
 
 router.post(

@@ -9,48 +9,13 @@ import {
   setupSubscriptionMandate,
 } from "@/services/subscriptionLifecycleService.js";
 import { sendTrialStartedNotification } from "@/services/billingNotificationService.js";
+import { AVAILABLE_PERMISSION_KEYS } from "@/constants/permissionCatalog.js";
 
 type SocietyStatusKey = "CREATED" | "RAZORPAY_PENDING" | "ACTIVE";
 
 const SYSTEM_ROLE_PERMISSIONS: Record<string, string[]> = {
-  OWNER: [
-    "membership.create",
-    "membership.read",
-    "membership.list",
-    "membership.update_role",
-    "membership.update_status",
-    "membership.remove",
-    "society.read",
-    "society.update",
-    "role.create",
-    "role.read",
-    "role.update_permissions",
-    "role.delete",
-    "user.update_self_only",
-    "fixed_deposit.create",
-    "fixed_deposit.read",
-    "fixed_deposit.list",
-    "fixed_deposit.add_transaction",
-    "fixed_deposit.update_status",
-    "fixed_deposit.remove",
-    "fixed_deposit.remove_project_type",
-    "mis.create",
-    "mis.read",
-    "mis.list",
-    "mis.deposit",
-    "mis.pay_interest",
-    "mis.return_principal",
-    "mis.update_status",
-    "mis.remove",
-    "mis.remove_project_type",
-    "recurring_deposit.create",
-    "recurring_deposit.read",
-    "recurring_deposit.list",
-    "recurring_deposit.pay",
-    "recurring_deposit.withdraw",
-    "recurring_deposit.remove",
-    "recurring_deposit.remove_project_type",
-  ],
+  // Full catalog so new permissions stay in sync; creator is assigned OWNER on create.
+  OWNER: [...AVAILABLE_PERMISSION_KEYS],
   ADMIN: [
     "membership.create",
     "membership.read",

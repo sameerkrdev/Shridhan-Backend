@@ -33,7 +33,12 @@ const upiIdSchema = z
   .regex(/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z]{2,}$/, "UPI ID must be valid (example@bank)");
 const relationSchema = z.string().trim().min(2, "Relation is required").max(120);
 
-const maturityCalculationMethodSchema = z.enum(["PER_RS_100", "MULTIPLE_OF_PRINCIPAL"]);
+const maturityCalculationMethodSchema = z.enum([
+  "PER_RS_100",
+  "MULTIPLE_OF_PRINCIPAL",
+  "SIMPLE_INTEREST",
+  "COMPOUNDING_INTEREST",
+]);
 
 const createProjectTypeBodySchema = z
   .object({
@@ -49,6 +54,17 @@ const createProjectTypeBodySchema = z
         ctx.addIssue({
           code: "custom",
           message: "Maturity amount per hundred must be between 1 and 100000",
+          path: ["maturityValue"],
+        });
+      }
+    } else if (
+      data.maturityCalculationMethod === "SIMPLE_INTEREST" ||
+      data.maturityCalculationMethod === "COMPOUNDING_INTEREST"
+    ) {
+      if (data.maturityValue < 0.01 || data.maturityValue > 100) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Annual interest rate must be between 0.01 and 100",
           path: ["maturityValue"],
         });
       }
@@ -225,7 +241,9 @@ export const updateFdAccountSchema = z.object({
         .max(5, "You can add up to 5 nominees only"),
       documents: z
         .object({
-          updates: z.array(z.object({ id: uuidSchema, displayName: z.string().trim().min(1).max(255) })).optional(),
+          updates: z
+            .array(z.object({ id: uuidSchema, displayName: z.string().trim().min(1).max(255) }))
+            .optional(),
           deleteIds: z.array(uuidSchema).optional(),
         })
         .optional(),
@@ -277,6 +295,7 @@ export const addTransactionSchema = z.object({
       bankName: emptyStringToUndefined(z.string().min(2).max(120)),
       chequeNumber: emptyStringToUndefined(z.string().min(4).max(120)),
       month: z.number().int().min(1).max(12).optional(),
+      fdEarlyPayoutRequestId: uuidSchema.optional(),
     })
     .superRefine((payload, ctx) => {
       if (payload.paymentMethod === "UPI") {
@@ -360,5 +379,55 @@ export const deleteFdAccountSchema = z.object({
 export const deleteProjectTypeSchema = z.object({
   params: z.object({
     id: uuidSchema,
+  }),
+});
+
+export const createFdEarlyPayoutRequestSchema = z.object({
+  params: z.object({
+    id: uuidSchema,
+  }),
+  body: z
+    .object({
+      amount: z.number().min(1, "Amount must be greater than 0").max(100000000),
+      ttlDays: z.number().int().min(1).max(30).optional(),
+      expiresAt: z.coerce.date().optional(),
+      recalculatePrincipalAndMaturity: z.boolean().optional(),
+      reason: z.string().trim().max(2000).optional(),
+      /** If true, stay PENDING even when the actor can approve (notify other approvers). */
+      submitForApproverReview: z.boolean().optional(),
+    })
+    .refine((b) => !(b.ttlDays !== undefined && b.expiresAt !== undefined), {
+      message: "Provide either ttlDays or expiresAt, not both",
+      path: ["ttlDays"],
+    }),
+});
+
+export const listFdEarlyPayoutRequestsSchema = z.object({
+  params: z.object({
+    id: uuidSchema,
+  }),
+});
+
+export const listPendingFdEarlyPayoutRequestsSchema = z.object({
+  query: z.object({}),
+});
+
+export const approveFdEarlyPayoutRequestSchema = z.object({
+  params: z.object({
+    requestId: uuidSchema,
+  }),
+  body: z
+    .object({
+      recalculatePrincipalAndMaturity: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export const rejectFdEarlyPayoutRequestSchema = z.object({
+  params: z.object({
+    requestId: uuidSchema,
+  }),
+  body: z.object({
+    rejectionReason: z.string().trim().max(2000).optional(),
   }),
 });

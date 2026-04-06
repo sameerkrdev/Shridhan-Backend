@@ -289,9 +289,11 @@ model FixedDepositProjectType {
 }
 
 model FixDeposit {
-  id              String                  @id @default(uuid())
-  principalAmount Decimal                 @db.Decimal(14, 2)
-  startDate       DateTime
+  id                      String                  @id @default(uuid())
+  originalPrincipalAmount Decimal                 @db.Decimal(14, 2)
+  originalMaturityAmount  Decimal                 @db.Decimal(14, 2)
+  principalAmount         Decimal                 @db.Decimal(14, 2)
+  startDate               DateTime
   maturityAmount  Decimal                 @db.Decimal(14, 2)
   maturityDate    DateTime
   status          ServiceStatus
@@ -305,8 +307,9 @@ model FixDeposit {
   updatedAt       DateTime                @updatedAt
   customer        Customer                @relation(fields: [customerId], references: [id])
   projectType     FixedDepositProjectType @relation(fields: [projectTypeId], references: [id])
-  transactions    FixDepositTransaction[]
-  documents       ServiceDocument[]
+  transactions         FixDepositTransaction[]
+  documents            ServiceDocument[]
+  earlyPayoutRequests  FdEarlyPayoutRequest[]
 
   @@index([projectTypeId])
   @@index([customerId])
@@ -314,27 +317,54 @@ model FixDeposit {
 }
 
 model FixDepositTransaction {
-  id            String          @id @default(uuid())
-  type          TransactionType
-  amount        Decimal         @db.Decimal(14, 2)
-  month         Int?
-  paymentMethod PaymentMethod?
-  transactionId String?
-  upiId         String?
-  chequeNumber  String?
-  bankName      String?
-  fixDepositId  String
-  isDeleted     Boolean         @default(false)
-  deletedAt     DateTime?
-  createdBy     String
-  updatedBy     String?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  fixDeposit    FixDeposit      @relation(fields: [fixDepositId], references: [id])
+  id                     String               @id @default(uuid())
+  type                   TransactionType
+  amount                 Decimal              @db.Decimal(14, 2)
+  month                  Int?
+  paymentMethod          PaymentMethod?
+  transactionId          String?
+  upiId                  String?
+  chequeNumber           String?
+  bankName               String?
+  fixDepositId           String
+  fdEarlyPayoutRequestId String?
+  isDeleted              Boolean              @default(false)
+  deletedAt              DateTime?
+  createdBy              String
+  updatedBy              String?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+  fixDeposit             FixDeposit           @relation(fields: [fixDepositId], references: [id])
+  fdEarlyPayoutRequest   FdEarlyPayoutRequest? @relation(fields: [fdEarlyPayoutRequestId], references: [id])
 
   @@index([fixDepositId])
   @@index([transactionId])
   @@index([createdAt])
+  @@index([fdEarlyPayoutRequestId])
+}
+
+model FdEarlyPayoutRequest {
+  id                              String                       @id @default(uuid())
+  fixDepositId                    String
+  requestedByMembershipId         String
+  amount                          Decimal                      @db.Decimal(14, 2)
+  reason                          String?
+  expiresAt                       DateTime
+  status                          FdEarlyPayoutRequestStatus   @default(PENDING)
+  recalculatePrincipalAndMaturity Boolean                      @default(false)
+  approvedByMembershipId          String?
+  approvedAt                      DateTime?
+  rejectedByMembershipId          String?
+  rejectedAt                      DateTime?
+  rejectionReason                 String?
+  invalidationReason              FdEarlyPayoutInvalidationReason?
+  createdAt                       DateTime                     @default(now())
+  updatedAt                       DateTime                     @updatedAt
+  fixDeposit                      FixDeposit                   @relation(fields: [fixDepositId], references: [id], onDelete: Cascade)
+  linkedTransactions              FixDepositTransaction[]
+
+  @@index([fixDepositId, status, expiresAt])
+  @@index([requestedByMembershipId])
 }
 
 model ServiceDocument {
@@ -741,6 +771,9 @@ enum CustomerAccountType {
 enum MaturityCalculationMethod {
   PER_RS_100
   MULTIPLE_OF_PRINCIPAL
+  INTEREST_MATURITY
+  SIMPLE_INTEREST
+  COMPOUNDING_INTEREST
 }
 
 enum MisCalculationMethod {
@@ -767,6 +800,20 @@ enum RdFineWaiveRequestStatus {
 }
 
 enum RdFineWaiveInvalidationReason {
+  PAID_ALREADY
+  MANUAL_REJECT
+  EXPIRED
+}
+
+enum FdEarlyPayoutRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  INVALIDATED
+}
+
+enum FdEarlyPayoutInvalidationReason {
   PAID_ALREADY
   MANUAL_REJECT
   EXPIRED
@@ -800,4 +847,8 @@ enum ActivityActionType {
   DOCUMENT_UPLOAD_COMPLETED
   DOCUMENT_UPDATED
   DOCUMENT_DELETED
+  EARLY_PAYOUT_REQUEST_CREATED
+  EARLY_PAYOUT_REQUEST_APPROVED
+  EARLY_PAYOUT_REQUEST_REJECTED
+  EARLY_PAYOUT_REQUEST_INVALIDATED
 }

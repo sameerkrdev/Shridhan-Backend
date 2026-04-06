@@ -111,3 +111,92 @@ export const pushRdWaiveNotificationsToFirestore = async (payload: RdWaiveFirest
     status: payload.status,
   });
 };
+
+export interface FdEarlyPayoutFirestorePayload {
+  societyId: string;
+  notificationType: "FD_EARLY_PAYOUT_REQUEST";
+  requestId: string;
+  fdId: string;
+  fdCustomerName: string;
+  module: "fd";
+  accountId: string;
+  accountLabel: string;
+  routePath: string;
+  detailKey?: string;
+  requesterMembershipId: string;
+  requesterName: string;
+  status: string;
+  canAct: boolean;
+  approverMembershipIds: string[];
+  payoutAmount: string;
+  recalculatePrincipalAndMaturity: boolean;
+  expiresAt: string;
+  /** Pre-formatted for clients (e.g. en-IN, Asia/Kolkata). */
+  expiresAtDisplay: string;
+  actedByMembershipId?: string;
+  actedByName?: string;
+}
+
+export const pushFdEarlyPayoutNotificationsToFirestore = async (
+  payload: FdEarlyPayoutFirestorePayload,
+) => {
+  const db = getFirestoreClient();
+  if (!db) return;
+
+  const base = {
+    type: payload.notificationType,
+    notificationType: payload.notificationType,
+    requestId: payload.requestId,
+    rdId: payload.fdId,
+    rdCustomerName: payload.fdCustomerName,
+    module: payload.module,
+    accountId: payload.accountId,
+    accountLabel: payload.accountLabel,
+    routePath: payload.routePath,
+    detailKey: payload.detailKey ?? payload.requestId,
+    requesterMembershipId: payload.requesterMembershipId,
+    requesterName: payload.requesterName,
+    status: payload.status,
+    monthEntries: [] as { monthIndex: number; fine: string }[],
+    reduceFromMaturity: payload.recalculatePrincipalAndMaturity,
+    payoutAmount: payload.payoutAmount,
+    recalculatePrincipalAndMaturity: payload.recalculatePrincipalAndMaturity,
+    expiresAt: payload.expiresAt,
+    expiresAtDisplay: payload.expiresAtDisplay,
+    actedByMembershipId: payload.actedByMembershipId ?? null,
+    actedByName: payload.actedByName ?? null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const nowIso = new Date().toISOString();
+  const writes = payload.approverMembershipIds.map(async (membershipId) => {
+    const docId = `${payload.requestId}_${membershipId}`;
+    const body = {
+      ...base,
+      docId,
+      targetMembershipId: membershipId,
+      // Requester must not get approve/reject actions on their own pending request.
+      canAct: payload.canAct && membershipId !== payload.requesterMembershipId,
+      createdAt: nowIso,
+      isRead: false,
+      readAt: null,
+    };
+    try {
+      await db
+        .doc(`societies/${payload.societyId}/notifications/${docId}`)
+        .set(body, { merge: true });
+    } catch (error) {
+      logger.error("Firestore FD early payout notification sync failed", {
+        requestId: payload.requestId,
+        docId,
+        error,
+      });
+    }
+  });
+  await Promise.all(writes);
+  logger.info("FD early payout notifications synced to Firestore", {
+    requestId: payload.requestId,
+    targets: payload.approverMembershipIds.length,
+    status: payload.status,
+  });
+};

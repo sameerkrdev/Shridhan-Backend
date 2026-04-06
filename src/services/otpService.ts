@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { constants } from "@/constants.js";
 import redisClient from "@/config/redis.js";
 import createHttpError from "http-errors";
+import logger from "@/config/logger.js";
+import env from "@/config/dotenv.js";
 
 export const generateNumericOtp = () => {
   const min = 10 ** (constants.OTP_LENGTH - 1);
@@ -11,7 +13,9 @@ export const generateNumericOtp = () => {
 
 export const createAndStoreOtp = async (key: string) => {
   const otp = generateNumericOtp();
-
+  if (env.NODE_ENV === "development") {
+    logger.info(`Generated OTP for key: ${key}`, { otp });
+  }
   await redisClient.set(key, otp, "EX", constants.OTP_EXPIRY);
 
   return otp;
