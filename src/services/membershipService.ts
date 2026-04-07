@@ -2,6 +2,8 @@ import prisma from "@/config/prisma.js";
 import logger from "@/config/logger.js";
 import type { Prisma } from "@/generated/prisma/client.js";
 import createHttpError from "http-errors";
+import { verifyAndConsumeOtp } from "@/services/otpService.js";
+import { otpContansts } from "@/constants.js";
 
 const assertMembership = (req: { membership?: Prisma.MembershipModel }) => {
   if (!req.membership) {
@@ -53,8 +55,10 @@ export const addMemberToSociety = async (
     emailOrPhone?: string;
     userId?: string;
     name?: string;
-    email: string;
+    email?: string;
     phone?: string;
+    phoneOtp?: string;
+    emailOtp?: string;
     roleId: string;
   },
 ) => {
@@ -83,19 +87,44 @@ export const addMemberToSociety = async (
   }
 
   if (!userId) {
-    if (!payload.name || !payload.phone || !payload.email) {
-      throw createHttpError(400, "Name, email and phone are required to create a new user");
+    if (!payload.name || !payload.phone) {
+      throw createHttpError(400, "Name and phone are required to create a new user");
+    }
+
+    if (!payload.phoneOtp) {
+      throw createHttpError(400, "Phone OTP is required");
+    }
+    await verifyAndConsumeOtp(
+      `otp:${otpContansts.VERIFY_PHONE}:phone:${payload.phone}`,
+      payload.phoneOtp,
+    );
+
+    if (payload.email) {
+      if (!payload.emailOtp) {
+        throw createHttpError(400, "Email OTP is required when email is provided");
+      }
+      await verifyAndConsumeOtp(
+        `otp:${otpContansts.VERIFY_EMIAL}:email:${payload.email}`,
+        payload.emailOtp,
+      );
     }
 
     const existingByPhone = await prisma.user.findUnique({ where: { phone: payload.phone } });
     if (existingByPhone) {
       userId = existingByPhone.id;
     } else {
+      const emailForCreate = payload.email ?? `${payload.phone}@shridhan.local`;
+      if (payload.email) {
+        const existingByEmail = await prisma.user.findUnique({ where: { email: emailForCreate } });
+        if (existingByEmail) {
+          throw createHttpError(400, "Email already in use");
+        }
+      }
       const newUser = await prisma.user.create({
         data: {
           name: payload.name,
           phone: payload.phone,
-          email: payload.email,
+          email: emailForCreate,
         },
       });
       userId = newUser.id;
@@ -356,6 +385,73 @@ export const getAssignableRoleOptions = async (actor: Prisma.MembershipModel) =>
         type: "custom" as const,
       })),
   };
+};
+
+export const updateMembershipUserContact = async (
+  actor: Prisma.MembershipModel,
+  membershipId: string,
+  payload: { phone?: string; email?: string; phoneOtp?: string; emailOtp?: string },
+) => {
+  const target = await prisma.membership.findFirst({
+    where: { id: membershipId, societyId: actor.societyId, deletedAt: null },
+    include: {
+      user: { select: { id: true, name: true, email: true, phone: true, avatar: true } },
+      role: { select: { id: true, name: true, permissions: true, isSystem: true } },
+    },
+  });
+
+  if (!target) throw createHttpError(404, "Membership not found");
+
+  const nextPhone = payload.phone?.trim();
+  const nextEmail = payload.email?.trim();
+  const shouldUpdatePhone = typeof nextPhone === "string" && nextPhone !== target.user.phone;
+  const shouldUpdateEmail = typeof nextEmail === "string" && nextEmail !== target.user.email;
+
+  if (!shouldUpdatePhone && !shouldUpdateEmail) {
+    return target;
+  }
+
+  if (shouldUpdatePhone) {
+    const phoneToUpdate = nextPhone;
+    if (!payload.phoneOtp) throw createHttpError(400, "Phone OTP is required");
+    const existingByPhone = await prisma.user.findUnique({ where: { phone: phoneToUpdate } });
+    if (existingByPhone && existingByPhone.id !== target.user.id) {
+      throw createHttpError(400, "Phone number already in use");
+    }
+    await verifyAndConsumeOtp(
+      `otp:${otpContansts.VERIFY_PHONE}:phone:${phoneToUpdate}`,
+      payload.phoneOtp,
+    );
+  }
+
+  if (shouldUpdateEmail) {
+    const emailToUpdate = nextEmail;
+    if (!payload.emailOtp) throw createHttpError(400, "Email OTP is required");
+    const existingByEmail = await prisma.user.findUnique({ where: { email: emailToUpdate } });
+    if (existingByEmail && existingByEmail.id !== target.user.id) {
+      throw createHttpError(400, "Email already in use");
+    }
+    await verifyAndConsumeOtp(
+      `otp:${otpContansts.VERIFY_EMIAL}:email:${emailToUpdate}`,
+      payload.emailOtp,
+    );
+  }
+
+  await prisma.user.update({
+    where: { id: target.user.id },
+    data: {
+      ...(shouldUpdatePhone && nextPhone ? { phone: nextPhone } : {}),
+      ...(shouldUpdateEmail && nextEmail ? { email: nextEmail } : {}),
+    },
+  });
+
+  return prisma.membership.findUniqueOrThrow({
+    where: { id: target.id },
+    include: {
+      user: { select: { id: true, name: true, email: true, phone: true, avatar: true } },
+      role: { select: { id: true, name: true, permissions: true, isSystem: true } },
+    },
+  });
 };
 
 export { assertMembership };

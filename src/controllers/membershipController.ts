@@ -5,6 +5,7 @@ import {
   getMembershipDetail,
   updateMembershipRole,
   updateMembershipStatus,
+  updateMembershipUserContact,
   removeMembership,
   leaveOwnMembership,
   assertMembership,
@@ -40,8 +41,10 @@ export const addMember = async (req: IAuthorizedRequest, res: Response, next: Ne
         emailOrPhone?: string;
         userId?: string;
         name?: string;
-        email: string;
+        email?: string;
         phone?: string;
+        phoneOtp?: string;
+        emailOtp?: string;
         roleId: string;
       },
     );
@@ -106,6 +109,30 @@ export const changeStatus = async (req: IAuthorizedRequest, res: Response, next:
     const id = getRequiredParam(req.params.id, "id");
     const { status } = req.body as { status: "active" | "suspended" };
     const updated = await updateMembershipStatus(actor, id, status);
+    res.json(updated);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMemberContact = async (
+  req: IAuthorizedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const actor = assertMembership(req);
+    const id = getRequiredParam(req.params.id, "id");
+    const updated = await updateMembershipUserContact(
+      actor,
+      id,
+      req.body as {
+        phone?: string;
+        email?: string;
+        phoneOtp?: string;
+        emailOtp?: string;
+      },
+    );
     res.json(updated);
   } catch (error) {
     next(error);
