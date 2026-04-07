@@ -95,7 +95,7 @@ export const createMisAccountSchema = z.object({
           z.object({
             name: z.string().trim().min(2, "Nominee name is required").max(150),
             phone: phoneSchema,
-            relation: relationSchema.optional(),
+            relation: relationSchema,
             address: z.string().max(500).optional(),
             aadhaar: emptyStringToUndefined(aadhaarSchema),
             pan: panToUppercaseOptionalSchema,
@@ -372,7 +372,7 @@ export const updateMisAccountSchema = z.object({
           z.object({
             name: z.string().trim().min(2, "Nominee name is required").max(150),
             phone: phoneSchema,
-            relation: relationSchema.optional(),
+            relation: relationSchema,
             address: z.string().max(500).optional(),
             aadhaar: emptyStringToUndefined(aadhaarSchema),
             pan: panToUppercaseOptionalSchema,

@@ -2,6 +2,11 @@ import { z } from "zod";
 
 const membershipStatusEnum = z.enum(["active", "suspended"]);
 const idSchema = z.string().min(1, "Invalid id");
+const phoneSchema = z
+  .string()
+  .trim()
+  .regex(/^[6-9]\d{9}$/, "Phone must be a valid 10-digit Indian number");
+const otpSchema = z.string().trim().length(6, "OTP must be 6 digits");
 
 /** When the value looks like an email (contains @), require a valid email format. */
 const refineEmailOrPhoneShape = (
@@ -41,21 +46,92 @@ export const listMembersValidationSchema = z.object({
 });
 
 export const addMemberValidationSchema = z.object({
-  body: z.object({
-    userId: idSchema.optional(),
-    emailOrPhone: z
-      .string()
-      .trim()
-      .optional()
-      .superRefine((val, ctx) => {
-        if (!val) return;
-        refineEmailOrPhoneShape(val, ctx);
-      }),
-    name: z.string().min(2).optional(),
-    email: z.email("Invalid email"),
-    phone: z.string().min(10).optional(),
-    roleId: idSchema,
-  }),
+  body: z
+    .object({
+      userId: idSchema.optional(),
+      emailOrPhone: z
+        .string()
+        .trim()
+        .optional()
+        .superRefine((val, ctx) => {
+          if (!val) return;
+          refineEmailOrPhoneShape(val, ctx);
+        }),
+      name: z.string().trim().min(2, "Name is required").max(120).optional(),
+      email: z.email("Invalid email").optional(),
+      phone: phoneSchema.optional(),
+      phoneOtp: otpSchema.optional(),
+      emailOtp: otpSchema.optional(),
+      roleId: idSchema,
+    })
+    .superRefine((payload, ctx) => {
+      // New-user flow requires name and phone. Email is optional.
+      if (!payload.userId) {
+        if (!payload.name) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["name"],
+            message: "Name is required for new members",
+          });
+        }
+        if (!payload.phone) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["phone"],
+            message: "Phone is required for new members",
+          });
+        }
+        if (payload.phone && !payload.phoneOtp) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["phoneOtp"],
+            message: "Phone OTP is required",
+          });
+        }
+        if (payload.email && !payload.emailOtp) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["emailOtp"],
+            message: "Email OTP is required when email is provided",
+          });
+        }
+      }
+    }),
+});
+
+export const updateMemberContactValidationSchema = z.object({
+  body: z
+    .object({
+      phone: phoneSchema.optional(),
+      email: z.email("Invalid email").optional(),
+      phoneOtp: otpSchema.optional(),
+      emailOtp: otpSchema.optional(),
+    })
+    .superRefine((payload, ctx) => {
+      const hasPhone = payload.phone !== undefined;
+      const hasEmail = payload.email !== undefined;
+      if (!hasPhone && !hasEmail) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["phone"],
+          message: "Provide phone and/or email to update",
+        });
+      }
+      if (hasPhone && !payload.phoneOtp) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["phoneOtp"],
+          message: "Phone OTP is required when phone is updated",
+        });
+      }
+      if (payload.email && !payload.emailOtp) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["emailOtp"],
+          message: "Email OTP is required when email is updated",
+        });
+      }
+    }),
 });
 
 export const updateRoleValidationSchema = z.object({
@@ -93,6 +169,9 @@ export const updateMatrixRolePermissionsValidationSchema = z.object({
 export type SearchUserValidationSchema = z.infer<typeof searchUserValidationSchema>;
 export type ListMembersValidationSchema = z.infer<typeof listMembersValidationSchema>;
 export type AddMemberValidationSchema = z.infer<typeof addMemberValidationSchema>;
+export type UpdateMemberContactValidationSchema = z.infer<
+  typeof updateMemberContactValidationSchema
+>;
 export type UpdateRoleValidationSchema = z.infer<typeof updateRoleValidationSchema>;
 export type UpdateStatusValidationSchema = z.infer<typeof updateStatusValidationSchema>;
 export type CreateCustomRoleValidationSchema = z.infer<typeof createCustomRoleValidationSchema>;

@@ -7,6 +7,7 @@ import {
   searchUserValidationSchema,
   listMembersValidationSchema,
   addMemberValidationSchema,
+  updateMemberContactValidationSchema,
   updateRoleValidationSchema,
   updateStatusValidationSchema,
   createCustomRoleValidationSchema,
@@ -22,6 +23,7 @@ import {
   getMember,
   changeRole,
   changeStatus,
+  updateMemberContact,
   deleteMember,
   leaveSociety,
 } from "@/controllers/membershipController.js";
@@ -164,6 +166,15 @@ router.patch(
   requirePermission("update_role", "membership"),
   zodValidatorMiddleware(updateRoleValidationSchema),
   (req, res, next) => changeRole(req as IAuthorizedRequest, res, next),
+);
+
+router.patch(
+  "/:id/contact",
+  auth,
+  billingGate,
+  requirePermission("update_status", "membership"),
+  zodValidatorMiddleware(updateMemberContactValidationSchema),
+  (req, res, next) => updateMemberContact(req as IAuthorizedRequest, res, next),
 );
 
 router.patch(
