@@ -4,6 +4,7 @@ import {
   assertMembership,
   createRdFineWaiveRequest,
   createRdAccount,
+  completeRdDocumentUpload,
   createRdProjectType,
   getRdDetail,
   listRdFineWaiveRequests,
@@ -30,7 +31,11 @@ const requiresSkipFinePermission = (policy?: SkipFinePolicy): boolean => {
 };
 
 const ensureCanSkipFine = async (actor: { roleId: string; societyId: string }) => {
-  return ensureHasPermission(actor, "recurring_deposit.pay_skip_fine", "You do not have permission to skip RD fines");
+  return ensureHasPermission(
+    actor,
+    "recurring_deposit.pay_skip_fine",
+    "You do not have permission to skip RD fines",
+  );
 };
 
 const ensureHasPermission = async (
@@ -338,6 +343,22 @@ export const deleteAccount = async (req: IAuthorizedRequest, res: Response, next
     const id = getRequiredParam(req.params.id, "id");
     await softDeleteRdAccount(actor, id);
     res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const markRdDocumentUploaded = async (
+  req: IAuthorizedRequest,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    const actor = assertMembership(req);
+    const id = getRequiredParam(req.params.id, "id");
+    const documentId = getRequiredParam(req.params.documentId, "documentId");
+    const document = await completeRdDocumentUpload(actor, id, documentId);
+    res.json(document);
   } catch (error) {
     next(error);
   }

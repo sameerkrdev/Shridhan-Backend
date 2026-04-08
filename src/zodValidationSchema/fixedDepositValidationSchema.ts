@@ -140,7 +140,7 @@ export const createFdAccountSchema = z.object({
               .number()
               .int()
               .positive()
-              .max(10 * 1024 * 1024)
+              .max(100 * 1024 * 1024)
               .optional(),
           }),
         )

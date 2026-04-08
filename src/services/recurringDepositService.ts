@@ -8,6 +8,7 @@ import {
   RecurringDepositTransactionType,
   ActivityActionType,
   ActivityEntityType,
+  ServiceType,
   type PaymentMethod,
   ServiceStatus,
   type RecurringDepositInstallment,
@@ -31,6 +32,11 @@ import {
   listRdFineWaiveRequests,
   rejectRdFineWaiveRequest,
 } from "@/services/rdFineWaiveService.js";
+import {
+  buildMisDocumentObjectKey,
+  generateMisDocumentUploadUrl,
+  getMisDocumentPublicUrl,
+} from "@/services/r2StorageService.js";
 
 interface CreateRdProjectTypeInput {
   name: string;
@@ -76,6 +82,12 @@ interface CreateRdAccountInput {
     chequeNumber?: string;
     bankName?: string;
   };
+  documents?: {
+    fileName: string;
+    displayName: string;
+    contentType?: string;
+    sizeBytes?: number;
+  }[];
 }
 
 interface PaymentMetaInput {
@@ -485,6 +497,26 @@ export const createRdAccount = async (
       },
     });
 
+    const createdDocuments = await Promise.all(
+      (data.documents ?? []).map((document) => {
+        const objectKey = buildMisDocumentObjectKey(actor.societyId, rd.id, document.fileName);
+        return tx.serviceDocument.create({
+          data: {
+            serviceType: ServiceType.RECURING_DEPOSIT,
+            serviceEntityId: rd.id,
+            fileName: document.fileName,
+            displayName: document.displayName,
+            objectKey,
+            fileUrl: getMisDocumentPublicUrl(objectKey),
+            contentType: document.contentType ?? null,
+            sizeBytes: document.sizeBytes ?? null,
+            recurringDepositId: rd.id,
+            createdBy: actor.userId,
+          },
+        });
+      }),
+    );
+
     const now = new Date();
     const installmentRows = Array.from({ length: projectType.duration }).map((_, index) => {
       const monthIndex = index + 1;
@@ -601,11 +633,15 @@ export const createRdAccount = async (
       actionType: ActivityActionType.CREATED,
       metadata: { monthlyAmount: monthlyAmount.toString() },
     });
-    return tx.recurringDeposit.findUniqueOrThrow({
+    const rdPayload = await tx.recurringDeposit.findUniqueOrThrow({
       where: { id: rd.id },
       include: {
         customer: true,
         projectType: true,
+        documents: {
+          where: { isDeleted: false },
+          orderBy: { createdAt: "desc" },
+        },
         installments: {
           where: { isDeleted: false },
           orderBy: { monthIndex: "asc" },
@@ -617,6 +653,25 @@ export const createRdAccount = async (
         },
       },
     });
+
+    const uploadTargets = await Promise.all(
+      createdDocuments.map(async (document) => ({
+        documentId: document.id,
+        displayName: document.displayName,
+        fileName: document.fileName,
+        uploadUrl: await generateMisDocumentUploadUrl(
+          document.contentType
+            ? { objectKey: document.objectKey, contentType: document.contentType }
+            : { objectKey: document.objectKey },
+        ),
+        fileUrl: document.fileUrl,
+      })),
+    );
+
+    return {
+      ...rdPayload,
+      uploadTargets,
+    };
   });
 };
 
@@ -748,6 +803,10 @@ export const getRdDetail = async (rdId: string, societyId: string) => {
         },
       },
       projectType: true,
+      documents: {
+        where: { isDeleted: false, isUploaded: true },
+        orderBy: { createdAt: "desc" },
+      },
       installments: {
         where: { isDeleted: false },
         orderBy: { monthIndex: "asc" },
@@ -1407,6 +1466,39 @@ export const softDeleteRdAccount = async (actor: Prisma.MembershipModel, rdId: s
       actionType: ActivityActionType.DELETED,
     });
     return deleted;
+  });
+};
+
+export const completeRdDocumentUpload = async (
+  actor: Prisma.MembershipModel,
+  rdId: string,
+  documentId: string,
+) => {
+  const document = await prisma.serviceDocument.findFirst({
+    where: {
+      id: documentId,
+      recurringDepositId: rdId,
+      isDeleted: false,
+      recurringDeposit: {
+        customer: {
+          societyId: actor.societyId,
+          isDeleted: false,
+        },
+      },
+    },
+    select: { id: true },
+  });
+
+  if (!document) {
+    throw createHttpError(404, "RD document not found");
+  }
+
+  return prisma.serviceDocument.update({
+    where: { id: documentId },
+    data: {
+      isUploaded: true,
+      updatedBy: actor.userId,
+    },
   });
 };
 
