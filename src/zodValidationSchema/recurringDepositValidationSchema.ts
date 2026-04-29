@@ -37,13 +37,20 @@ export const createRdProjectTypeSchema = z.object({
     .object({
       name: z.string().trim().min(2, "Name is required").max(120),
       duration: z.number().int().min(1, "Duration must be at least 1 month").max(360),
-      minimumMonthlyAmount: z.number().min(1, "Minimum monthly amount must be greater than 0").max(100000000),
+      minimumMonthlyAmount: z
+        .number()
+        .min(1, "Minimum monthly amount must be greater than 0")
+        .max(100000000),
       maturityPerHundred: z.number().min(0, "Maturity per hundred cannot be negative").max(1000000),
       fineCalculationMethod: z.enum(["FIXED_PER_STREAK_UNIT", "PROPORTIONAL_PER_HUNDRED"]),
       fixedOverdueFineAmount: z.number().min(0).max(100000000).optional(),
       fineRatePerHundred: z.number().min(0, "Fine rate cannot be negative").max(1000000).optional(),
       graceDays: z.number().int().min(0).max(365),
-      penaltyMultiplier: z.number().min(0, "Penalty multiplier cannot be negative").max(1000).optional(),
+      penaltyMultiplier: z
+        .number()
+        .min(0, "Penalty multiplier cannot be negative")
+        .max(1000)
+        .optional(),
       penaltyStartMonth: z.number().int().min(1).max(360).optional(),
     })
     .superRefine((payload, ctx) => {
@@ -117,6 +124,21 @@ export const createRdAccountSchema = z.object({
           chequeNumber: emptyStringToUndefined(z.string().min(4).max(120)),
           bankName: emptyStringToUndefined(z.string().min(2).max(120)),
         })
+        .optional(),
+      documents: z
+        .array(
+          z.object({
+            fileName: z.string().trim().min(1).max(255),
+            displayName: z.string().trim().min(1).max(255),
+            contentType: z.string().max(120).optional(),
+            sizeBytes: z
+              .number()
+              .int()
+              .positive()
+              .max(100 * 1024 * 1024)
+              .optional(),
+          }),
+        )
         .optional(),
     })
     .refine((payload) => payload.rd.startDate.getFullYear() >= 2000, {
@@ -260,7 +282,10 @@ export const previewRdPaymentSchema = z.object({
           message: "Amount must be greater than 0 when provided",
         });
       }
-      if (payload.skipFinePolicy === "selected" && (!payload.skipFineMonths || payload.skipFineMonths.length === 0)) {
+      if (
+        payload.skipFinePolicy === "selected" &&
+        (!payload.skipFineMonths || payload.skipFineMonths.length === 0)
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["skipFineMonths"],
@@ -320,7 +345,10 @@ export const payRdSchema = z.object({
           });
         }
       }
-      if (payload.skipFinePolicy === "selected" && (!payload.skipFineMonths || payload.skipFineMonths.length === 0)) {
+      if (
+        payload.skipFinePolicy === "selected" &&
+        (!payload.skipFineMonths || payload.skipFineMonths.length === 0)
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["skipFineMonths"],
@@ -383,6 +411,13 @@ export const withdrawRdSchema = z.object({
 export const deleteRdAccountSchema = z.object({
   params: z.object({
     id: uuidSchema,
+  }),
+});
+
+export const completeRdDocumentUploadSchema = z.object({
+  params: z.object({
+    id: uuidSchema,
+    documentId: uuidSchema,
   }),
 });
 

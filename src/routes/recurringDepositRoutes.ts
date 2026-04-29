@@ -9,6 +9,7 @@ import {
   createRdProjectTypeSchema,
   deleteRdAccountSchema,
   deleteRdProjectTypeSchema,
+  completeRdDocumentUploadSchema,
   getRdDetailSchema,
   listRdFineWaiveRequestsSchema,
   listPendingRdFineWaiveRequestsSchema,
@@ -34,6 +35,7 @@ import {
   getPendingFineWaiveRequests,
   getProjectTypes,
   getReferrers,
+  markRdDocumentUploaded,
   pay,
   previewPayment,
   rejectFineWaiveRequest,
@@ -197,6 +199,15 @@ router.delete(
   requirePermission("remove", "recurring_deposit"),
   zodValidatorMiddleware(deleteRdAccountSchema),
   (req, res, next) => deleteAccount(req as IAuthorizedRequest, res, next),
+);
+
+router.post(
+  "/:id/documents/:documentId/complete",
+  auth,
+  billingGate,
+  requirePermission("pay", "recurring_deposit"),
+  zodValidatorMiddleware(completeRdDocumentUploadSchema),
+  (req, res, next) => markRdDocumentUploaded(req as IAuthorizedRequest, res, next),
 );
 
 export default router;
